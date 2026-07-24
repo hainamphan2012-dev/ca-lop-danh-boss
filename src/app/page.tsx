@@ -4,8 +4,8 @@
  * ============================================================================
  * [FRONTEND REACT CLIENT COMPONENT]
  * File: src/app/page.tsx
- * Description: Interactive frontend game UI for "Cả lớp đánh boss".
- * Handles joining, live polling /api/state every 2s, attacking, and victory modal.
+ * Description: Interactive frontend game UI for "Cả lớp đánh boss" (Version 2).
+ * Features: 500 Boss HP, Interactive 2s Target Circle Clicker, Multi-Room Codes, Last-Hit tracking.
  * ============================================================================
  */
 
@@ -20,10 +20,12 @@ interface LogEntry {
 }
 
 interface GameStateResponse {
+  roomId: string;
   bossHp: number;
   bossMaxHp: number;
   players: string[];
   logs: LogEntry[];
+  lastHitPlayer: string | null;
 }
 
 interface FloatingText {
@@ -33,28 +35,42 @@ interface FloatingText {
   y: number;
 }
 
+interface TargetCircle {
+  id: string;
+  x: number; // percentage offset 15% to 85%
+  y: number; // percentage offset 15% to 85%
+  createdAt: number;
+}
+
 export default function BossRaidGame() {
   // --------------------------------------------------------------------------
   // [FRONTEND STATE]
   // --------------------------------------------------------------------------
   const [playerName, setPlayerName] = useState<string>("");
+  const [roomId, setRoomId] = useState<string>("LOBBY");
   const [hasJoined, setHasJoined] = useState<boolean>(false);
-  const [bossHp, setBossHp] = useState<number>(1000);
-  const [bossMaxHp, setBossMaxHp] = useState<number>(1000);
+  
+  const [bossHp, setBossHp] = useState<number>(500);
+  const [bossMaxHp, setBossMaxHp] = useState<number>(500);
   const [players, setPlayers] = useState<string[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  
+  const [lastHitPlayer, setLastHitPlayer] = useState<string | null>(null);
+
   const [isAttacking, setIsAttacking] = useState<boolean>(false);
   const [isBossHit, setIsBossHit] = useState<boolean>(false);
   const [floatingDamages, setFloatingDamages] = useState<FloatingText[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [joinError, setJoinError] = useState<string>("");
   const [isResetting, setIsResetting] = useState<boolean>(false);
+  const [copiedRoomCode, setCopiedRoomCode] = useState<boolean>(false);
 
-  const bossContainerRef = useRef<HTMLDivElement>(null);
+  // Active Target Circles on screen
+  const [targetCircles, setTargetCircles] = useState<TargetCircle[]>([]);
+
+  const arenaRef = useRef<HTMLDivElement>(null);
 
   // --------------------------------------------------------------------------
-  // [SOUND SYNTHESIZER] Web Audio API retro game sound effects
+  // [AUDIO SYNTHESIZER] Retro Web Audio API
   // --------------------------------------------------------------------------
   const playHitSound = useCallback(() => {
     if (!soundEnabled || typeof window === "undefined") return;
@@ -62,24 +78,23 @@ export default function BossRaidGame() {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
-      
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      
+
       osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(180, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(40, ctx.currentTime + 0.15);
-      
+      osc.frequency.setValueAtTime(220, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(50, ctx.currentTime + 0.15);
+
       gain.gain.setValueAtTime(0.3, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.15);
-      
+
       osc.connect(gain);
       gain.connect(ctx.destination);
-      
+
       osc.start();
       osc.stop(ctx.currentTime + 0.15);
     } catch {
-      // Ignore audio autoplay policies restrictions
+      // Ignore audio policy error
     }
   }, [soundEnabled]);
 
@@ -89,18 +104,18 @@ export default function BossRaidGame() {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
-      const notes = [261.63, 329.63, 392.0, 523.25]; // C, E, G, High C
-      
+      const notes = [261.63, 329.63, 392.0, 523.25];
+
       notes.forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = "triangle";
         osc.frequency.value = freq;
-        
+
         const startTime = ctx.currentTime + idx * 0.12;
         gain.gain.setValueAtTime(0.2, startTime);
         gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.4);
-        
+
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(startTime);
@@ -112,95 +127,152 @@ export default function BossRaidGame() {
   }, [soundEnabled]);
 
   // --------------------------------------------------------------------------
-  // [FRONTEND BACKEND COMMUNICATION] API Calls & Polling
+  // [TARGET CIRCLES SPAWNER ENGINE]
+  // Target circles appear for exactly 2.0s before despawning automatically.
   // --------------------------------------------------------------------------
-  
-  // 1. Polling GET /api/state every 2 seconds
+  useEffect(() => {
+    if (!hasJoined || bossHp <= 0) {
+      setTargetCircles([]);
+      return;
+    }
+
+    // Spawn a target circle every 1.2s to 1.8s if target count < 3
+    const spawnInterval = setInterval(() => {
+      setTargetCircles((prev) => {
+        const now = Date.now();
+        // Remove expired targets older than 2000ms (2 seconds)
+        const valid = prev.filter((t) => now - t.createdAt < 2000);
+
+        if (valid.length >= 3) return valid;
+
+        const newTarget: TargetCircle = {
+          id: `target-${now}-${Math.random().toString(36).substring(2, 6)}`,
+          x: Math.floor(Math.random() * 70) + 15, // 15% to 85% width
+          y: Math.floor(Math.random() * 65) + 15, // 15% to 80% height
+          createdAt: now,
+        };
+
+        return [...valid, newTarget];
+      });
+    }, 1300);
+
+    // Housekeeping interval to clear expired targets every 200ms
+    const cleanupInterval = setInterval(() => {
+      const now = Date.now();
+      setTargetCircles((prev) => prev.filter((t) => now - t.createdAt < 2000));
+    }, 200);
+
+    return () => {
+      clearInterval(spawnInterval);
+      clearInterval(cleanupInterval);
+    };
+  }, [hasJoined, bossHp]);
+
+  // --------------------------------------------------------------------------
+  // [REAL-TIME POLLING & API HANDLERS]
+  // --------------------------------------------------------------------------
   const fetchGameState = useCallback(async () => {
     try {
-      const res = await fetch("/api/state", { cache: "no-store" });
+      const cleanRoom = roomId.trim().toUpperCase() || "LOBBY";
+      const res = await fetch(`/api/state?roomId=${encodeURIComponent(cleanRoom)}`, { cache: "no-store" });
       if (res.ok) {
         const data: GameStateResponse = await res.json();
         setBossHp(data.bossHp);
-        setBossMaxHp(data.bossMaxHp || 1000);
+        setBossMaxHp(data.bossMaxHp || 500);
         setPlayers(data.players || []);
         setLogs(data.logs || []);
+        setLastHitPlayer(data.lastHitPlayer || null);
       }
     } catch (err) {
-      console.error("Lỗi khi tải trạng thái game từ server:", err);
+      console.error("Lỗi khi tải trạng thái game:", err);
     }
-  }, []);
+  }, [roomId]);
 
-  // Restore saved player session from localStorage if available
+  // Restore saved session
   useEffect(() => {
     const savedName = localStorage.getItem("ca_lop_danh_boss_player_name");
-    if (savedName) {
-      setPlayerName(savedName);
-      setHasJoined(true);
-    }
+    const savedRoom = localStorage.getItem("ca_lop_danh_boss_room_id");
+    if (savedName) setPlayerName(savedName);
+    if (savedRoom) setRoomId(savedRoom);
+    if (savedName && savedRoom) setHasJoined(true);
   }, []);
 
-  // Set up 2-second polling interval
+  // Poll /api/state every 2 seconds
   useEffect(() => {
-    fetchGameState(); // Initial load
+    fetchGameState();
     const intervalId = setInterval(fetchGameState, 2000);
     return () => clearInterval(intervalId);
   }, [fetchGameState]);
 
-  // Play victory sound when boss reaches 0 HP
   useEffect(() => {
     if (bossHp === 0) {
       playVictorySound();
     }
   }, [bossHp, playVictorySound]);
 
-  // 2. POST /api/join - Tham gia trận đấu
+  // Generate random room code
+  const handleGenerateRandomRoom = () => {
+    const randomCode = Math.floor(1000 + Math.random() * 9000).toString();
+    setRoomId(randomCode);
+  };
+
+  // Join Room Handler
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     setJoinError("");
     if (!playerName.trim()) {
-      setJoinError("Vui lòng nhập tên của bạn!");
+      setJoinError("Vui lòng nhập tên người chơi!");
       return;
     }
+
+    const cleanRoom = roomId.trim().toUpperCase() || "LOBBY";
 
     try {
       const res = await fetch("/api/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: playerName.trim() }),
+        body: JSON.stringify({ name: playerName.trim(), roomId: cleanRoom }),
       });
 
       const data = await res.json();
       if (res.ok && data.success) {
         setHasJoined(true);
+        setRoomId(data.roomId || cleanRoom);
         localStorage.setItem("ca_lop_danh_boss_player_name", playerName.trim());
+        localStorage.setItem("ca_lop_danh_boss_room_id", data.roomId || cleanRoom);
         if (data.bossHp !== undefined) setBossHp(data.bossHp);
         if (data.players) setPlayers(data.players);
         if (data.logs) setLogs(data.logs);
+        if (data.lastHitPlayer) setLastHitPlayer(data.lastHitPlayer);
       } else {
-        setJoinError(data.error || "Không thể tham gia trận đấu!");
+        setJoinError(data.error || "Không thể tham gia phòng đấu!");
       }
     } catch {
-      setJoinError("Không thể kết nối đến máy chủ server!");
+      setJoinError("Không thể kết nối máy chủ server!");
     }
   };
 
-  // 3. POST /api/attack - Tấn công Boss
-  const handleAttack = async () => {
+  // Attack Handler when Target Circle is Clicked
+  const handleTargetClick = async (targetId: string, event: React.MouseEvent) => {
+    event.stopPropagation();
     if (!playerName || isAttacking || bossHp <= 0) return;
+
+    // Despawn clicked target immediately from screen
+    setTargetCircles((prev) => prev.filter((t) => t.id !== targetId));
 
     setIsAttacking(true);
     setIsBossHit(true);
     playHitSound();
 
-    // Trigger visual hit shake reset
     setTimeout(() => setIsBossHit(false), 400);
+
+    const cleanRoom = roomId.trim().toUpperCase() || "LOBBY";
 
     try {
       const res = await fetch("/api/attack", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: playerName }),
+        body: JSON.stringify({ name: playerName, roomId: cleanRoom }),
       });
 
       const data = await res.json();
@@ -208,9 +280,10 @@ export default function BossRaidGame() {
         setBossHp(data.bossHp);
         if (data.players) setPlayers(data.players);
         if (data.logs) setLogs(data.logs);
+        if (data.lastHitPlayer) setLastHitPlayer(data.lastHitPlayer);
 
-        // Add floating damage animation number over boss
-        const randomX = Math.floor(Math.random() * 120) - 60;
+        // Add floating damage text number
+        const randomX = Math.floor(Math.random() * 100) - 50;
         const randomY = Math.floor(Math.random() * 40) - 20;
         const newDmgItem: FloatingText = {
           id: Date.now() + Math.random(),
@@ -220,34 +293,48 @@ export default function BossRaidGame() {
         };
         setFloatingDamages((prev) => [...prev, newDmgItem]);
 
-        // Cleanup floating text after animation finishes
         setTimeout(() => {
           setFloatingDamages((prev) => prev.filter((item) => item.id !== newDmgItem.id));
         }, 1000);
       }
     } catch (err) {
-      console.error("Lỗi khi tấn công boss:", err);
+      console.error("Lỗi khi tấn công:", err);
     } finally {
-      setTimeout(() => setIsAttacking(false), 300); // 300ms cooldown to prevent spam click lag
+      setTimeout(() => setIsAttacking(false), 200);
     }
   };
 
-  // 4. POST /api/reset - Chơi lại trận đấu khi boss bị hạ gục
+  // Reset Battle Room
   const handleReset = async () => {
     setIsResetting(true);
     try {
-      const res = await fetch("/api/reset", { method: "POST" });
+      const cleanRoom = roomId.trim().toUpperCase() || "LOBBY";
+      const res = await fetch("/api/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roomId: cleanRoom }),
+      });
       if (res.ok) {
+        setLastHitPlayer(null);
         await fetchGameState();
       }
     } catch (err) {
-      console.error("Lỗi khi reset game:", err);
+      console.error("Lỗi khi làm mới phòng:", err);
     } finally {
       setIsResetting(false);
     }
   };
 
-  // Calculate Health percentage and style color
+  // Copy Room Code to clipboard
+  const handleCopyRoomCode = () => {
+    if (typeof navigator !== "undefined") {
+      navigator.clipboard.writeText(roomId);
+      setCopiedRoomCode(true);
+      setTimeout(() => setCopiedRoomCode(false), 2000);
+    }
+  };
+
+  // Calculate Health percentage
   const hpPercent = Math.max(0, Math.min(100, Math.round((bossHp / bossMaxHp) * 100)));
   const getHpColor = () => {
     if (hpPercent > 50) return "linear-gradient(90deg, #10b981, #059669)";
@@ -256,14 +343,14 @@ export default function BossRaidGame() {
   };
 
   // --------------------------------------------------------------------------
-  // [FRONTEND VIEW 1]: MÀN HÌNH NHẬP TÊN (JOIN SCREEN)
+  // [FRONTEND VIEW 1]: MÀN HÌNH NHẬP TÊN & MÃ PHÒNG (JOIN & CREATE ROOM SCREEN)
   // --------------------------------------------------------------------------
   if (!hasJoined) {
     return (
       <div style={styles.joinContainer}>
         <div className="glass-panel" style={styles.joinBox}>
           <div style={styles.badgeGroup}>
-            <span style={styles.gameBadge}>GAME MINI TRƯỜNG HỌC</span>
+            <span style={styles.gameBadge}>🔥 PHIÊN BẢN MỤC TIÊU HÌNH TRÒN 2.0</span>
           </div>
 
           <h1 className="text-glow-red" style={styles.gameTitle}>
@@ -271,15 +358,16 @@ export default function BossRaidGame() {
           </h1>
 
           <p style={styles.joinSubtitle}>
-            Nhập tên của bạn để hợp sức cùng các bạn trong lớp tiêu diệt Trùm Cuối!
+            Nhập tên & mã phòng để hợp sức cùng các bạn tiêu diệt Trùm Cuối!
           </p>
 
           <form onSubmit={handleJoin} style={styles.formGroup}>
+            {/* Input Tên */}
             <div style={styles.inputWrapper}>
               <span style={styles.inputIcon}>👤</span>
               <input
                 type="text"
-                placeholder="Nhập tên người chơi (VD: An, Bình, Minh...)"
+                placeholder="Nhập tên của bạn (VD: Tuấn, Linh...)"
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
                 maxLength={25}
@@ -288,15 +376,38 @@ export default function BossRaidGame() {
               />
             </div>
 
+            {/* Input Mã Phòng */}
+            <div style={styles.roomInputRow}>
+              <div style={{ ...styles.inputWrapper, flex: 1 }}>
+                <span style={styles.inputIcon}>🔑</span>
+                <input
+                  type="text"
+                  placeholder="Mã phòng (Mặc định: LOBBY)"
+                  value={roomId}
+                  onChange={(e) => setRoomId(e.target.value.toUpperCase())}
+                  maxLength={15}
+                  style={styles.inputField}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleGenerateRandomRoom}
+                style={styles.btnRandomRoom}
+                title="Tạo mã phòng ngẫu nhiên"
+              >
+                🎲 Tạo Mã
+              </button>
+            </div>
+
             {joinError && <p style={styles.errorMessage}>{joinError}</p>}
 
             <button type="submit" style={styles.btnJoin} className="pulse-glow">
-              ⚔️ VÀO TRẬN ĐẤU
+              ⚔️ VÀO PHÒNG ĐẤU ({roomId || "LOBBY"})
             </button>
           </form>
 
           <div style={styles.footerTip}>
-            <span>💡 <i>Mẹo: Mọi người trong lớp có thể vào cùng lúc để thấy máu Boss giảm real-time!</i></span>
+            <span>🎯 <i>Luật chơi mới: Click nhanh vào <b>hình tròn mục tiêu (Target Circle)</b> xuất hiện ngẫu nhiên trong <b>2 giây</b> để gây sát thương!</i></span>
           </div>
         </div>
       </div>
@@ -304,7 +415,7 @@ export default function BossRaidGame() {
   }
 
   // --------------------------------------------------------------------------
-  // [FRONTEND VIEW 2]: MÀN HÌNH CHIẾN ĐẤU (BATTLE SCREEN)
+  // [FRONTEND VIEW 2]: MÀN HÌNH CHIẾN ĐẤU REAL-TIME (BATTLE ARENA)
   // --------------------------------------------------------------------------
   return (
     <div style={styles.battleContainer}>
@@ -314,6 +425,12 @@ export default function BossRaidGame() {
           <h2 className="text-glow-gold" style={styles.headerLogo}>
             ⚔️ CẢ LỚP ĐÁNH BOSS
           </h2>
+          <div style={styles.roomBadgeBox}>
+            <span style={styles.roomCodeText}>📌 Phòng: <b>{roomId}</b></span>
+            <button onClick={handleCopyRoomCode} style={styles.btnCopyCode}>
+              {copiedRoomCode ? "✓ Đã chép" : "📋 Chép Mã"}
+            </button>
+          </div>
           <span style={styles.playerCountBadge}>
             🟢 {players.length} Học sinh online
           </span>
@@ -331,16 +448,17 @@ export default function BossRaidGame() {
             style={styles.btnToggleSound}
             title={soundEnabled ? "Tắt âm thanh" : "Bật âm thanh"}
           >
-            {soundEnabled ? "🔊 Âm thanh: Bật" : "🔇 Âm thanh: Tắt"}
+            {soundEnabled ? "🔊 Âm thanh" : "🔇 Âm thanh"}
           </button>
           <button
             onClick={() => {
               setHasJoined(false);
               localStorage.removeItem("ca_lop_danh_boss_player_name");
+              localStorage.removeItem("ca_lop_danh_boss_room_id");
             }}
             style={styles.btnLeave}
           >
-            Đổi tên
+            Đổi Phòng / Tên
           </button>
         </div>
       </header>
@@ -348,14 +466,14 @@ export default function BossRaidGame() {
       {/* MAIN BATTLE GRID */}
       <main style={styles.mainGrid}>
         
-        {/* LEFT COLUMN: DANH SÁCH NGƯỜI CHƠI (PLAYERS LIST) */}
+        {/* LEFT COLUMN: DANH SÁCH HỌC SINH IN ROOM */}
         <section className="glass-panel" style={styles.sidePanel}>
           <h3 style={styles.panelTitle}>
-            🛡️ DẠI DIỆN LỚP ({players.length})
+            🛡️ THÀNH VIÊN PHÒNG ({players.length})
           </h3>
           <div style={styles.playerScrollArea}>
             {players.length === 0 ? (
-              <p style={styles.emptyText}>Chưa có người chơi nào tham gia...</p>
+              <p style={styles.emptyText}>Chưa có ai trong phòng...</p>
             ) : (
               players.map((p, idx) => (
                 <div
@@ -368,6 +486,7 @@ export default function BossRaidGame() {
                 >
                   <span style={styles.playerAvatar}>⚔️</span>
                   <span style={styles.playerNameText}>{p}</span>
+                  {p === lastHitPlayer && <span style={styles.lastHitBadge} title="Người kết liễu Boss">👑 KẾT LIỄU</span>}
                   {p === playerName && <span style={styles.youTag}>(Bạn)</span>}
                 </div>
               ))
@@ -375,19 +494,24 @@ export default function BossRaidGame() {
           </div>
         </section>
 
-        {/* CENTER COLUMN: BOSS AVATAR, HP BAR & ATTACK BUTTON */}
+        {/* CENTER COLUMN: BOSS GRAPHIC & INTERACTIVE TARGET CIRCLE ARENA */}
         <section className="glass-panel" style={styles.centerStage}>
           {/* BOSS STATUS TITLE */}
           <div style={styles.bossHeader}>
-            <span style={styles.bossTypeTag}>🔥 TRÙM CUỐI TOÁN HỌC / LỚP HỌC</span>
+            <span style={styles.bossTypeTag}>🔥 PHÒNG: {roomId} | CHÚA TỄ 500 HP</span>
             <h1 className="text-glow-red" style={styles.bossTitle}>
               CHÚA TỄ ĐỀ THI VÀ BÀI TẬP
             </h1>
+            {lastHitPlayer && (
+              <div style={styles.headerLastHitWinner}>
+                👑 Người kết liễu Boss: <b>{lastHitPlayer}</b>
+              </div>
+            )}
           </div>
 
-          {/* BOSS VISUAL CONTAINER */}
+          {/* BOSS ARENA & DYNAMIC TARGET CIRCLE SPAWNER CONTAINER */}
           <div
-            ref={bossContainerRef}
+            ref={arenaRef}
             style={styles.bossAvatarWrapper}
             className={isBossHit ? "boss-hit-animation" : "boss-idle-animation"}
           >
@@ -396,13 +520,33 @@ export default function BossRaidGame() {
               <div
                 key={item.id}
                 className="floating-damage"
-                style={{ left: `calc(50% + ${item.x}px)`, top: `calc(40% + ${item.y}px)` }}
+                style={{ left: `calc(50% + ${item.x}px)`, top: `calc(35% + ${item.y}px)` }}
               >
                 {item.text}
               </div>
             ))}
 
-            {/* Boss Graphic SVG Icon */}
+            {/* DYNAMIC TARGET CIRCLES (HÌNH TRÒN MỤC TIÊU 2 GIÂY) */}
+            {bossHp > 0 &&
+              targetCircles.map((target) => (
+                <button
+                  key={target.id}
+                  onClick={(e) => handleTargetClick(target.id, e)}
+                  style={{
+                    left: `${target.x}%`,
+                    top: `${target.y}%`,
+                  }}
+                  className="target-circle-btn"
+                  title="Bấm nhanh vào điểm yếu để gây 5-20 damage!"
+                >
+                  <svg className="target-timer-svg">
+                    <circle cx="42" cy="42" r="30" className="target-timer-circle" />
+                  </svg>
+                  <span className="target-inner-crosshair">🎯</span>
+                </button>
+              ))}
+
+            {/* Boss SVG Graphic */}
             <div style={styles.bossGraphicBox}>
               {bossHp <= 0 ? (
                 <div style={{ fontSize: "6.5rem", filter: "grayscale(1) opacity(0.6)" }}>
@@ -417,19 +561,15 @@ export default function BossRaidGame() {
                   xmlns="http://www.w3.org/2000/svg"
                   style={{ filter: "drop-shadow(0 0 20px rgba(255, 59, 0, 0.6))" }}
                 >
-                  {/* Demon Boss Graphic */}
                   <path d="M20 20L35 38L25 45L10 30Z" fill="#ff2a00" />
                   <path d="M80 20L65 38L75 45L90 30Z" fill="#ff2a00" />
                   <circle cx="50" cy="55" r="35" fill="#3a0909" stroke="#ff3b00" strokeWidth="3" />
-                  {/* Eyes */}
                   <ellipse cx="38" cy="48" rx="7" ry="9" fill="#ffea00" />
                   <ellipse cx="62" cy="48" rx="7" ry="9" fill="#ffea00" />
                   <circle cx="38" cy="48" r="3" fill="#000" />
                   <circle cx="62" cy="48" r="3" fill="#000" />
-                  {/* Angry Eyebrows */}
                   <path d="M28 36L45 43" stroke="#ff0000" strokeWidth="4" strokeLinecap="round" />
                   <path d="M72 36L55 43" stroke="#ff0000" strokeWidth="4" strokeLinecap="round" />
-                  {/* Fangs Mouth */}
                   <path d="M35 68 Q 50 80 65 68" stroke="#ff2a00" strokeWidth="4" fill="none" />
                   <polygon points="40,68 44,76 48,68" fill="#fff" />
                   <polygon points="52,68 56,76 60,68" fill="#fff" />
@@ -441,7 +581,7 @@ export default function BossRaidGame() {
           {/* BOSS HEALTH BAR */}
           <div style={styles.hpSection}>
             <div style={styles.hpLabelRow}>
-              <span style={styles.hpTitleText}>❤️ SỨC MẠNH BOSS:</span>
+              <span style={styles.hpTitleText}>❤️ MÁU BOSS:</span>
               <span style={styles.hpNumberText}>
                 {bossHp} / {bossMaxHp} HP ({hpPercent}%)
               </span>
@@ -458,35 +598,25 @@ export default function BossRaidGame() {
             </div>
           </div>
 
-          {/* MAIN ATTACK BUTTON */}
-          <div style={styles.actionControls}>
-            <button
-              onClick={handleAttack}
-              disabled={isAttacking || bossHp <= 0}
-              style={{
-                ...styles.btnAttack,
-                opacity: bossHp <= 0 || isAttacking ? 0.6 : 1,
-                cursor: bossHp <= 0 || isAttacking ? "not-allowed" : "pointer",
-              }}
-              className={bossHp > 0 && !isAttacking ? "pulse-glow" : ""}
-            >
-              <span style={{ fontSize: "1.8rem" }}>⚔️</span>
-              <span>{isAttacking ? "ĐANG ĐÁNH..." : "TẤN CÔNG (ATTACK)"}</span>
-            </button>
-            <p style={styles.attackSubtext}>
-              Gây từ <b>5 đến 20 sát thương</b> ngẫu nhiên mỗi lần bấm!
-            </p>
+          {/* GAMEPLAY INSTRUCTION BAR */}
+          <div style={styles.gameplayTipBox}>
+            <span style={{ fontSize: "1.3rem" }}>🎯</span>
+            <span>
+              {bossHp > 0
+                ? "BẤM NHANH VÀO CÁC HÌNH TRÒN MỤC TIÊU ĐANG XUẤT HIỆN TRÊN SÂN ĐẤU (TỒN TẠI 2 GIÂY) ĐỂ ĐÁNH BOSS!"
+                : "BOSS ĐÃ BỊ TIÊU DIỆT!"}
+            </span>
           </div>
         </section>
 
-        {/* RIGHT COLUMN: LOG 8 HÀNH ĐỘNG GẦN NHẤT (COMBAT LOGS) */}
+        {/* RIGHT COLUMN: LOG 8 HÀNH ĐỘNG GẦN NHẤT */}
         <section className="glass-panel" style={styles.sidePanel}>
           <h3 style={styles.panelTitle}>
             📜 Nhật Ký Đánh Boss (8 Hành Động Gần Nhất)
           </h3>
           <div style={styles.logScrollArea}>
             {logs.length === 0 ? (
-              <p style={styles.emptyText}>Chưa có hành động nào. Hãy là người đầu tiên tấn công!</p>
+              <p style={styles.emptyText}>Chưa có ai tấn công. Nhanh tay click hình tròn mục tiêu!</p>
             ) : (
               logs.slice(0, 8).map((log, index) => (
                 <div
@@ -509,26 +639,37 @@ export default function BossRaidGame() {
         </section>
       </main>
 
-      {/* VICTORY MODAL OVERLAY WHEN BOSS HP === 0 */}
+      {/* VICTORY MODAL OVERLAY WITH LAST-HIT CELEBRATION */}
       {bossHp === 0 && (
         <div style={styles.victoryOverlay}>
           <div className="glass-panel" style={styles.victoryCard}>
-            <div style={{ fontSize: "5rem", marginBottom: "0.5rem" }}>🏆🎉</div>
+            <div style={{ fontSize: "5.5rem", marginBottom: "0.2rem" }}>🏆👑🎉</div>
             <h1 className="text-glow-gold" style={styles.victoryTitle}>
               CẢ LỚP CHIẾN THẮNG!
             </h1>
             <p style={styles.victorySubtitle}>
-              Trùm Cuối đã hoàn toàn bị tiêu diệt nhờ vào sức mạnh đoàn kết của tập thể lớp!
+              Trùm Cuối 500 HP tại phòng <b>{roomId}</b> đã hoàn toàn bị tiêu diệt!
             </p>
+
+            {/* LAST HIT WINNER CARD */}
+            {lastHitPlayer && (
+              <div style={styles.lastHitWinnerCard}>
+                <span style={styles.lastHitCrownIcon}>👑 NGƯỜI KẾT LIỄU BOSS 👑</span>
+                <h2 style={styles.lastHitName}>{lastHitPlayer}</h2>
+                <span style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
+                  Đã giáng đòn dứt điểm tiêu diệt Trùm Cuối!
+                </span>
+              </div>
+            )}
 
             <div style={styles.victoryStatsBox}>
               <div style={styles.statItem}>
-                <span style={styles.statLabel}>Tổng người chơi:</span>
-                <span style={styles.statVal}>{players.length} bạn</span>
+                <span style={styles.statLabel}>Mã phòng:</span>
+                <span style={{ ...styles.statVal, color: "var(--secondary-accent)" }}>{roomId}</span>
               </div>
               <div style={styles.statItem}>
-                <span style={styles.statLabel}>Trạng thái:</span>
-                <span style={{ ...styles.statVal, color: "#10b981" }}>HOÀN THÀNH RAID</span>
+                <span style={styles.statLabel}>Tổng người chơi tham gia:</span>
+                <span style={styles.statVal}>{players.length} bạn</span>
               </div>
             </div>
 
@@ -538,7 +679,7 @@ export default function BossRaidGame() {
               style={styles.btnResetGame}
               className="pulse-glow"
             >
-              🔄 {isResetting ? "Đang tạo lại boss..." : "HỒI SINH BOSS & CHƠI LAỊ"}
+              🔄 {isResetting ? "Đang tạo lại boss..." : "HỒI SINH BOSS (500 HP) & CHƠI LẠI"}
             </button>
           </div>
         </div>
@@ -548,10 +689,9 @@ export default function BossRaidGame() {
 }
 
 // ----------------------------------------------------------------------------
-// [STYLES OBJECT] CSS-in-JS style object for structured UI elements
+// [STYLES OBJECT] CSS-in-JS style object
 // ----------------------------------------------------------------------------
 const styles: { [key: string]: React.CSSProperties } = {
-  // Join View Styles
   joinContainer: {
     minHeight: "100vh",
     display: "flex",
@@ -620,6 +760,20 @@ const styles: { [key: string]: React.CSSProperties } = {
     outline: "none",
     transition: "all 0.2s ease",
   },
+  roomInputRow: {
+    display: "flex",
+    gap: "10px",
+  },
+  btnRandomRoom: {
+    padding: "0 16px",
+    borderRadius: "12px",
+    border: "1px solid rgba(0, 240, 255, 0.4)",
+    background: "rgba(0, 240, 255, 0.1)",
+    color: "var(--secondary-accent)",
+    fontWeight: "bold",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  },
   errorMessage: {
     color: "#ef4444",
     fontSize: "0.9rem",
@@ -668,11 +822,34 @@ const styles: { [key: string]: React.CSSProperties } = {
     display: "flex",
     alignItems: "center",
     gap: "16px",
+    flexWrap: "wrap",
   },
   headerLogo: {
     fontSize: "1.4rem",
     fontWeight: "bold",
     color: "#fff",
+  },
+  roomBadgeBox: {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    background: "rgba(255, 183, 0, 0.15)",
+    border: "1px solid rgba(255, 183, 0, 0.4)",
+    padding: "4px 10px",
+    borderRadius: "8px",
+  },
+  roomCodeText: {
+    fontSize: "0.88rem",
+    color: "var(--gold-accent)",
+  },
+  btnCopyCode: {
+    background: "rgba(255, 255, 255, 0.1)",
+    border: "none",
+    color: "#fff",
+    fontSize: "0.75rem",
+    padding: "2px 6px",
+    borderRadius: "4px",
+    cursor: "pointer",
   },
   playerCountBadge: {
     background: "rgba(16, 185, 129, 0.2)",
@@ -744,7 +921,7 @@ const styles: { [key: string]: React.CSSProperties } = {
   playerBadgeItem: {
     display: "flex",
     alignItems: "center",
-    gap: "10px",
+    gap: "8px",
     padding: "10px 12px",
     borderRadius: "10px",
     border: "1px solid transparent",
@@ -757,6 +934,15 @@ const styles: { [key: string]: React.CSSProperties } = {
     fontSize: "0.95rem",
     color: "#fff",
     flex: 1,
+  },
+  lastHitBadge: {
+    fontSize: "0.7rem",
+    background: "rgba(255, 183, 0, 0.25)",
+    color: "var(--gold-accent)",
+    border: "1px solid var(--gold-accent)",
+    padding: "2px 6px",
+    borderRadius: "6px",
+    fontWeight: "bold",
   },
   youTag: {
     fontSize: "0.75rem",
@@ -778,7 +964,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: "20px",
+    gap: "16px",
     position: "relative",
   },
   bossHeader: {
@@ -796,18 +982,27 @@ const styles: { [key: string]: React.CSSProperties } = {
     color: "#fff",
     marginTop: "4px",
   },
+  headerLastHitWinner: {
+    fontSize: "0.9rem",
+    color: "var(--gold-accent)",
+    marginTop: "4px",
+  },
   bossAvatarWrapper: {
     position: "relative",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: "240px",
-    height: "220px",
+    width: "100%",
+    height: "260px",
+    background: "radial-gradient(circle, rgba(255, 59, 0, 0.08) 0%, transparent 70%)",
+    borderRadius: "16px",
+    overflow: "hidden",
   },
   bossGraphicBox: {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    pointerEvents: "none",
   },
 
   // Health Bar
@@ -849,35 +1044,21 @@ const styles: { [key: string]: React.CSSProperties } = {
     transition: "width 0.3s ease-out, background 0.3s ease",
   },
 
-  // Action Button
-  actionControls: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: "10px",
-    width: "100%",
-    maxWidth: "420px",
-  },
-  btnAttack: {
-    width: "100%",
-    padding: "18px 24px",
-    fontSize: "1.4rem",
-    fontWeight: "900",
-    color: "#fff",
-    background: "linear-gradient(135deg, #ff3b00 0%, #b30000 100%)",
-    border: "2px solid #ff6633",
-    borderRadius: "16px",
-    boxShadow: "0 8px 25px rgba(255, 59, 0, 0.4)",
+  // Tip box
+  gameplayTipBox: {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    gap: "12px",
-    transition: "transform 0.1s ease, filter 0.2s ease",
-  },
-  attackSubtext: {
+    gap: "10px",
+    background: "rgba(0, 240, 255, 0.08)",
+    border: "1px solid rgba(0, 240, 255, 0.2)",
+    padding: "10px 16px",
+    borderRadius: "10px",
     fontSize: "0.85rem",
-    color: "var(--text-muted)",
+    fontWeight: "600",
+    color: "var(--secondary-accent)",
     textAlign: "center",
+    maxWidth: "560px",
   },
 
   // Log Panel Right
@@ -943,31 +1124,54 @@ const styles: { [key: string]: React.CSSProperties } = {
     padding: "20px",
   },
   victoryCard: {
-    maxWidth: "500px",
+    maxWidth: "520px",
     width: "100%",
-    padding: "40px 30px",
+    padding: "36px 30px",
     textAlign: "center",
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: "18px",
+    gap: "16px",
     border: "2px solid var(--gold-accent)",
     boxShadow: "0 0 50px rgba(255, 183, 0, 0.4)",
   },
   victoryTitle: {
-    fontSize: "2.5rem",
+    fontSize: "2.4rem",
     fontWeight: "900",
     color: "#ffd700",
   },
   victorySubtitle: {
     color: "var(--text-main)",
-    fontSize: "1.05rem",
+    fontSize: "1rem",
     lineHeight: "1.5",
+  },
+  lastHitWinnerCard: {
+    background: "linear-gradient(135deg, rgba(255, 183, 0, 0.2) 0%, rgba(255, 59, 0, 0.2) 100%)",
+    border: "2px dashed var(--gold-accent)",
+    borderRadius: "14px",
+    padding: "16px",
+    width: "100%",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "6px",
+  },
+  lastHitCrownIcon: {
+    fontSize: "0.85rem",
+    fontWeight: "bold",
+    color: "var(--gold-accent)",
+    letterSpacing: "1px",
+  },
+  lastHitName: {
+    fontSize: "1.8rem",
+    fontWeight: "900",
+    color: "#ffffff",
+    textShadow: "0 0 10px rgba(255, 183, 0, 0.8)",
   },
   victoryStatsBox: {
     background: "rgba(0, 0, 0, 0.4)",
     borderRadius: "12px",
-    padding: "14px 20px",
+    padding: "12px 18px",
     width: "100%",
     display: "flex",
     flexDirection: "column",
@@ -996,6 +1200,6 @@ const styles: { [key: string]: React.CSSProperties } = {
     border: "none",
     borderRadius: "12px",
     cursor: "pointer",
-    marginTop: "10px",
+    marginTop: "6px",
   },
 };

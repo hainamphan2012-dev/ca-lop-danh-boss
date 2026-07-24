@@ -2,17 +2,18 @@
  * ============================================================================
  * [BACKEND API ROUTE]
  * File: src/app/api/join/route.ts
- * Description: POST endpoint to register a new player into the battle room.
+ * Description: POST endpoint to register a player into a specific room.
  * ============================================================================
  */
 
 import { NextResponse } from "next/server";
-import { gameState } from "../store";
+import { getOrCreateRoom } from "../store";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const rawName = body?.name;
+    const rawRoomId = body?.roomId;
 
     if (!rawName || typeof rawName !== "string" || !rawName.trim()) {
       return NextResponse.json(
@@ -21,24 +22,27 @@ export async function POST(request: Request) {
       );
     }
 
-    const name = rawName.trim();
+    const playerName = rawName.trim();
+    const room = getOrCreateRoom(rawRoomId);
 
-    // Thêm người chơi vào danh sách nếu chưa có
-    if (!gameState.players.includes(name)) {
-      gameState.players.push(name);
+    // Thêm người chơi vào phòng nếu chưa có
+    if (!room.players.includes(playerName)) {
+      room.players.push(playerName);
     }
 
     return NextResponse.json({
       success: true,
-      name,
-      bossHp: gameState.bossHp,
-      bossMaxHp: gameState.bossMaxHp,
-      players: gameState.players,
-      logs: gameState.logs.slice(0, 8),
+      name: playerName,
+      roomId: room.roomId,
+      bossHp: room.bossHp,
+      bossMaxHp: room.bossMaxHp,
+      players: room.players,
+      logs: room.logs.slice(0, 8),
+      lastHitPlayer: room.lastHitPlayer,
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      { error: "Lỗi xử lý tham gia trận đấu!" },
+      { error: "Lỗi xử lý tham gia phòng đấu!" },
       { status: 500 }
     );
   }

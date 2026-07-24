@@ -2,24 +2,30 @@
  * ============================================================================
  * [BACKEND API ROUTE]
  * File: src/app/api/state/route.ts
- * Description: GET endpoint returning current global game state (bossHp, bossMaxHp, players, logs).
+ * Description: GET endpoint returning room game state (bossHp, players, logs, lastHitPlayer).
  * ============================================================================
  */
 
 import { NextResponse } from "next/server";
-import { gameState } from "../store";
+import { getOrCreateRoom } from "../store";
 
-// Dynamic route setup to prevent Next.js static caching of GET responses
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function GET() {
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const roomId = searchParams.get("roomId") || "LOBBY";
+
+  const room = getOrCreateRoom(roomId);
+
   return NextResponse.json(
     {
-      bossHp: gameState.bossHp,
-      bossMaxHp: gameState.bossMaxHp,
-      players: gameState.players,
-      logs: gameState.logs.slice(0, 8), // Trả về 8 hành động mới nhất
+      roomId: room.roomId,
+      bossHp: room.bossHp,
+      bossMaxHp: room.bossMaxHp,
+      players: room.players,
+      logs: room.logs.slice(0, 8),
+      lastHitPlayer: room.lastHitPlayer,
     },
     {
       headers: {

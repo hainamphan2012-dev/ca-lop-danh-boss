@@ -1,8 +1,8 @@
 /**
  * ============================================================================
- * [BACKEND] Shared Game State Store
+ * [BACKEND] Shared Game State Store (Multi-Room Support)
  * File: src/app/api/store.ts
- * Description: Stores temporary game state (boss HP, players, logs) in memory.
+ * Description: Stores temporary game state per room (boss HP, players, logs, last hit player) in memory.
  * ============================================================================
  */
 
@@ -14,37 +14,71 @@ export interface LogEntry {
   timestamp: string;
 }
 
-export interface GameState {
+export interface RoomState {
+  roomId: string;
   bossHp: number;
   bossMaxHp: number;
   players: string[];
   logs: LogEntry[];
+  lastHitPlayer: string | null;
 }
 
-// Global variable definition to persist state across Next.js API route re-evaluations
+export const INITIAL_BOSS_HP = 500;
+
+interface GlobalGameStore {
+  rooms: Record<string, RoomState>;
+}
+
 const globalForGame = globalThis as unknown as {
-  gameState: GameState | undefined;
+  gameStore: GlobalGameStore | undefined;
 };
 
-export const INITIAL_BOSS_HP = 1000;
-
-export const gameState: GameState = globalForGame.gameState ?? {
-  bossHp: INITIAL_BOSS_HP,
-  bossMaxHp: INITIAL_BOSS_HP,
-  players: [],
-  logs: [],
+export const gameStore: GlobalGameStore = globalForGame.gameStore ?? {
+  rooms: {},
 };
 
-if (!globalForGame.gameState) {
-  globalForGame.gameState = gameState;
+if (!globalForGame.gameStore) {
+  globalForGame.gameStore = gameStore;
 }
 
 /**
- * Resets the boss HP and clears log history
+ * Clean & normalize room code (default to 'LOBBY' if blank)
  */
-export function resetGameState(): GameState {
-  gameState.bossHp = INITIAL_BOSS_HP;
-  gameState.bossMaxHp = INITIAL_BOSS_HP;
-  gameState.logs = [];
-  return gameState;
+export function normalizeRoomId(rawId?: string): string {
+  if (!rawId || typeof rawId !== "string" || !rawId.trim()) {
+    return "LOBBY";
+  }
+  return rawId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+}
+
+/**
+ * Get existing room state or initialize a new room with 500 HP
+ */
+export function getOrCreateRoom(rawRoomId?: string): RoomState {
+  const roomId = normalizeRoomId(rawRoomId);
+
+  if (!gameStore.rooms[roomId]) {
+    gameStore.rooms[roomId] = {
+      roomId,
+      bossHp: INITIAL_BOSS_HP,
+      bossMaxHp: INITIAL_BOSS_HP,
+      players: [],
+      logs: [],
+      lastHitPlayer: null,
+    };
+  }
+
+  return gameStore.rooms[roomId];
+}
+
+/**
+ * Resets a room's Boss HP back to 500 and clears logs / last hit winner
+ */
+export function resetRoom(rawRoomId?: string): RoomState {
+  const room = getOrCreateRoom(rawRoomId);
+  room.bossHp = INITIAL_BOSS_HP;
+  room.bossMaxHp = INITIAL_BOSS_HP;
+  room.logs = [];
+  room.lastHitPlayer = null;
+  return room;
 }
