@@ -2,12 +2,13 @@
 
 /**
  * ============================================================================
- * [FRONTEND REACT CLIENT COMPONENT V5]
+ * [FRONTEND REACT CLIENT COMPONENT V6]
  * File: src/app/page.tsx
- * Description: Warrior Raid Game UI V5.
- * Fixes & Improvements:
- * 1. FIX: Boss HP never resets or heals when users join/access. Boss HP only heals on miss clicks.
- * 2. INCREASED PURPLE TARGET SPAWN RATE: Spawns every 2.5 - 5 seconds (1s lifespan, 25-40 critical dmg).
+ * Description: Warrior Raid Game UI V6.
+ * Target Balance:
+ * - Equal spawn rate & quantity (50% Red/Orange vs 50% Purple).
+ * - Purple target lifespan: 0.75s (750ms).
+ * - Red/Orange target lifespan: 2s (2000ms).
  * ============================================================================
  */
 
@@ -177,7 +178,6 @@ export default function WarriorRaidGame() {
       );
       if (res.ok) {
         const data: RoomStateResponse = await res.json();
-        // Update boss HP strictly from server room state
         setBossHp(data.bossHp);
         setBossMaxHp(data.bossMaxHp || 500);
         setAllPlayers(data.players || []);
@@ -214,9 +214,10 @@ export default function WarriorRaidGame() {
   }, [bossHp, hasJoined, playVictorySound]);
 
   // --------------------------------------------------------------------------
-  // [REQUIREMENT 2]: TARGET CIRCLE SPAWNING SYSTEM
-  // 1. Red Circles: 2s lifespan, spawns every 1s
-  // 2. INCREASED PURPLE TARGET RATE: Spawns every 2.5 to 5 seconds! (1s lifespan)
+  // [REQUIREMENT V6]: BALANCED TARGET SPAWNING SYSTEM
+  // - Equal Spawn Rate & Quantity (50% Red/Orange vs 50% Purple)
+  // - Purple Target Lifespan: 0.75 seconds (750ms)
+  // - Red/Orange Target Lifespan: 2 seconds (2000ms)
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!hasJoined || bossHp <= 0) {
@@ -224,61 +225,33 @@ export default function WarriorRaidGame() {
       return;
     }
 
-    // 1. Red Circle Spawner (2s lifespan)
-    const redInterval = setInterval(() => {
+    const spawnInterval = setInterval(() => {
       setTargets((prev) => {
         const now = Date.now();
+        // Filter out expired targets (750ms for Purple, 2000ms for Red)
         const active = prev.filter((t) => {
-          const lifespan = t.isPurple ? 1000 : 2000;
+          const lifespan = t.isPurple ? 750 : 2000;
           return now - t.spawnTime < lifespan;
         });
 
-        if (active.length >= 5) return active;
+        if (active.length >= 6) return active;
 
-        const newRed: TargetCircle = {
-          id: `red-${now}-${Math.random()}`,
+        // 50/50 Equal probability for Purple vs Red/Orange targets
+        const isPurple = Math.random() < 0.5;
+
+        const newTarget: TargetCircle = {
+          id: `target-${now}-${Math.random()}`,
           x: Math.floor(Math.random() * 70) + 14,
           y: Math.floor(Math.random() * 64) + 14,
           spawnTime: now,
-          isPurple: false,
+          isPurple,
         };
 
-        return [...active, newRed];
+        return [...active, newTarget];
       });
-    }, 1000);
+    }, 900); // Fast balanced spawner
 
-    // 2. INCREASED PURPLE TARGET SPAWNER RATE (Every 2.5 to 5 seconds!)
-    const scheduleNextPurple = () => {
-      const delayMs = Math.floor(Math.random() * 2500) + 2500; // 2.5..5 seconds!
-      return setTimeout(() => {
-        setTargets((prev) => {
-          const now = Date.now();
-          const active = prev.filter((t) => {
-            const lifespan = t.isPurple ? 1000 : 2000;
-            return now - t.spawnTime < lifespan;
-          });
-
-          const newPurple: TargetCircle = {
-            id: `purple-${now}-${Math.random()}`,
-            x: Math.floor(Math.random() * 64) + 18,
-            y: Math.floor(Math.random() * 58) + 18,
-            spawnTime: now,
-            isPurple: true, // Special Purple Target (1s Lifespan)
-          };
-
-          return [...active, newPurple];
-        });
-
-        purpleTimerRef.current = scheduleNextPurple();
-      }, delayMs);
-    };
-
-    const purpleTimerRef = { current: scheduleNextPurple() };
-
-    return () => {
-      clearInterval(redInterval);
-      clearTimeout(purpleTimerRef.current);
-    };
+    return () => clearInterval(spawnInterval);
   }, [hasJoined, bossHp]);
 
   const handleGenerateRoomCode = () => {
@@ -331,7 +304,7 @@ export default function WarriorRaidGame() {
   // [TARGET HIT CLICK HANDLER]
   // --------------------------------------------------------------------------
   const handleTargetClick = async (target: TargetCircle, e: React.MouseEvent) => {
-    e.stopPropagation(); // Stop click propagation to miss handler
+    e.stopPropagation();
     if (!playerName || isAttacking || bossHp <= 0) return;
 
     setIsAttacking(true);
@@ -379,15 +352,14 @@ export default function WarriorRaidGame() {
     } catch (err) {
       console.error("Lỗi đòn đánh:", err);
     } finally {
-      setTimeout(() => setIsAttacking(false), 120);
+      setTimeout(() => setIsAttacking(false), 100);
     }
   };
 
   // --------------------------------------------------------------------------
-  // [MISS CLICK HANDLER] Boss heals 5-10 HP ONLY when clicking empty arena space
+  // [MISS CLICK HANDLER]
   // --------------------------------------------------------------------------
   const handleArenaMissClick = async (e: React.MouseEvent) => {
-    // Ensure miss ONLY triggers if clicking directly on the arena container or graphic background
     if (e.target !== bossArenaRef.current && !(e.target as HTMLElement).classList.contains("boss-arena-bg")) {
       return;
     }
@@ -402,7 +374,7 @@ export default function WarriorRaidGame() {
         body: JSON.stringify({
           name: playerName,
           roomCode,
-          isMiss: true, // Miss attack!
+          isMiss: true,
         }),
       });
 
@@ -550,7 +522,6 @@ export default function WarriorRaidGame() {
             </button>
           </form>
 
-          {/* CREATED BY NAM (24/07/2026) */}
           <footer style={styles.footerBranding}>
             <span>Created by <b>Nam</b> (24/07/2026)</span> |{" "}
             <a
@@ -729,7 +700,7 @@ export default function WarriorRaidGame() {
               </div>
             ))}
 
-            {/* TARGET CIRCLES (RED 2s vs PURPLE 1s, CLEAN DOT DESIGN) */}
+            {/* TARGET CIRCLES (BALANCED SPAWN RATE: RED 2s vs PURPLE 0.75s) */}
             {bossHp > 0 &&
               targets.map((target) => (
                 <button
@@ -740,13 +711,13 @@ export default function WarriorRaidGame() {
                     left: `${target.x}%`,
                     top: `${target.y}%`,
                   }}
-                  title={target.isPurple ? "Điểm Tím Chí Mạng (25-40 DMG - Tồn tại 1s)!" : "Điểm Đỏ (5-20 DMG - Tồn tại 2s)"}
+                  title={target.isPurple ? "Điểm Tím Chí Mạng (25-40 DMG - Tồn tại 0.75s)!" : "Điểm Đỏ/Cam (5-20 DMG - Tồn tại 2s)"}
                 >
                   <div className={target.isPurple ? "target-purple-inner-dot" : "target-inner-dot"} />
                 </button>
               ))}
 
-            {/* Boss Graphic */}
+            {/* Boss Avatar */}
             <div style={styles.bossGraphicBox} className="boss-arena-bg">
               {bossHp <= 0 ? (
                 <div style={{ fontSize: "6.5rem", filter: "grayscale(1) opacity(0.6)" }}>
@@ -800,7 +771,7 @@ export default function WarriorRaidGame() {
           </div>
 
           <div style={styles.battleInstructionBanner}>
-            <span>🔴 Đỏ (2s): <b>5-20 DMG</b> | 🟣 Tím (1s - Xuất hiện mỗi 2.5-5s): <b>25-40 DMG Chí Mạng!</b> | ⚠️ Đánh trượt: <b>Boss +5..10 HP</b></span>
+            <span>🔴 Đỏ/Cam (2s): <b>5-20 DMG</b> | 🟣 Tím (0.75s): <b>25-40 DMG Chí Mạng!</b> | ⚠️ Đánh trượt: <b>Boss +5..10 HP</b></span>
           </div>
         </section>
 
@@ -924,13 +895,13 @@ export default function WarriorRaidGame() {
                 Tất cả thành viên trong bang sẽ cùng nhau tấn công quái vật theo thời gian thực (real-time).
               </p>
 
-              <h3 style={{ color: "#00f0ff", marginTop: "12px" }}>🎯 Quy Tắc Chiến Đấu (Các Loại Điểm Năng Lượng)</h3>
+              <h3 style={{ color: "#00f0ff", marginTop: "12px" }}>🎯 Quy Tắc Chiến Đấu (Tỷ Lệ 50/50)</h3>
               <ul style={{ paddingLeft: "20px", display: "flex", flexDirection: "column", gap: "6px" }}>
                 <li>
-                  🔴 <b>Điểm Đỏ Năng Lượng</b>: Xuất hiện liên tục, tồn tại trong <b>2 giây</b> ➔ Gây từ <b>5 đến 20 Sát Thương</b>.
+                  🔴 <b>Điểm Đỏ/Cam Năng Lượng</b>: Tồn tại trong <b>2 giây</b> ➔ Gây từ <b>5 đến 20 Sát Thương</b>.
                 </li>
                 <li>
-                  🟣 <b>Điểm Tím Chí Mạng</b>: Xuất hiện mỗi <b>2.5 - 5 giây</b>, tồn tại trong <b>1 giây (1000ms)</b> ➔ Gây từ <b>25 đến 40 Sát Thương Chí Mạng</b>!
+                  🟣 <b>Điểm Tím Chí Mạng</b>: Tỷ lệ & số lượng xuất hiện 50/50 như điểm đỏ, tồn tại trong <b>0.75 giây (750ms)</b> ➔ Gây từ <b>25 đến 40 Sát Thương Chí Mạng</b>!
                 </li>
                 <li>
                   ⚠️ <b>Đánh Trượt Mục Tiêu</b>: Nếu click vào khoảng trống trên sàn đấu quái vật, đòn đánh bị trượt làm <b>Boss hồi 5 đến 10 HP</b>!
