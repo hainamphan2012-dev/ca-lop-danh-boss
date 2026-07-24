@@ -2,7 +2,7 @@
  * ============================================================================
  * [BACKEND API ROUTE]
  * File: src/app/api/state/route.ts
- * Description: GET endpoint returning room game state (bossHp, players, logs, lastHitPlayer).
+ * Description: GET endpoint returning room state (bossHp 500, players, logs, victories, lastHitPlayer).
  * ============================================================================
  */
 
@@ -14,17 +14,18 @@ export const revalidate = 0;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const roomId = searchParams.get("roomId") || "LOBBY";
+  const roomCode = searchParams.get("roomCode") || undefined;
 
-  const room = getOrCreateRoom(roomId);
+  const room = getOrCreateRoom(roomCode);
 
   return NextResponse.json(
     {
-      roomId: room.roomId,
+      roomCode: room.roomCode,
       bossHp: room.bossHp,
       bossMaxHp: room.bossMaxHp,
       players: room.players,
       logs: room.logs.slice(0, 8),
+      victories: room.victories,
       lastHitPlayer: room.lastHitPlayer,
     },
     {

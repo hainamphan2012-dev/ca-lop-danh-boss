@@ -13,36 +13,42 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const rawName = body?.name;
-    const rawRoomId = body?.roomId;
+    const rawRoomCode = body?.roomCode;
 
     if (!rawName || typeof rawName !== "string" || !rawName.trim()) {
       return NextResponse.json(
-        { error: "Tên người chơi không hợp lệ!" },
+        { error: "Vui lòng nhập tên người chơi!" },
         { status: 400 }
       );
     }
 
-    const playerName = rawName.trim();
-    const room = getOrCreateRoom(rawRoomId);
+    const name = rawName.trim();
+    const room = getOrCreateRoom(rawRoomCode);
 
-    // Thêm người chơi vào phòng nếu chưa có
-    if (!room.players.includes(playerName)) {
-      room.players.push(playerName);
+    // Thêm người chơi vào danh sách phòng nếu chưa có
+    if (!room.players.includes(name)) {
+      room.players.push(name);
+    }
+
+    // Đảm bảo có tên người chơi trong bảng xếp hạng lượt thắng
+    if (room.victories[name] === undefined) {
+      room.victories[name] = 0;
     }
 
     return NextResponse.json({
       success: true,
-      name: playerName,
-      roomId: room.roomId,
+      name,
+      roomCode: room.roomCode,
       bossHp: room.bossHp,
       bossMaxHp: room.bossMaxHp,
       players: room.players,
       logs: room.logs.slice(0, 8),
+      victories: room.victories,
       lastHitPlayer: room.lastHitPlayer,
     });
-  } catch {
+  } catch (err) {
     return NextResponse.json(
-      { error: "Lỗi xử lý tham gia phòng đấu!" },
+      { error: "Lỗi xử lý tham gia phòng!" },
       { status: 500 }
     );
   }

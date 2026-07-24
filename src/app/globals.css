@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * [FRONTEND STYLES] Global Game Stylesheet
+ * [FRONTEND STYLES] Global Game Stylesheet V2
  * File: src/app/globals.css
  * ============================================================================
  */
@@ -31,14 +31,15 @@ body {
   min-height: 100vh;
   background-color: var(--bg-primary);
   background-image: 
-    radial-gradient(circle at 50% 10%, rgba(138, 43, 226, 0.18) 0%, transparent 60%),
-    radial-gradient(circle at 80% 80%, rgba(255, 59, 0, 0.12) 0%, transparent 50%),
+    radial-gradient(circle at 50% 10%, rgba(138, 43, 226, 0.22) 0%, transparent 60%),
+    radial-gradient(circle at 80% 80%, rgba(255, 59, 0, 0.15) 0%, transparent 50%),
     linear-gradient(to bottom, #090910, #121224);
   color: var(--text-main);
   font-family: var(--font-main);
   overflow-x: hidden;
 }
 
+/* Background grid effect */
 body::before {
   content: "";
   position: fixed;
@@ -53,11 +54,7 @@ body::before {
   z-index: 0;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
+/* Glassmorphism panels */
 .glass-panel {
   background: var(--bg-card);
   backdrop-filter: blur(12px);
@@ -68,6 +65,7 @@ a {
               inset 0 1px 1px 0 rgba(255, 255, 255, 0.1);
 }
 
+/* Text glow utilities */
 .text-glow {
   text-shadow: 0 0 10px rgba(0, 240, 255, 0.7), 0 0 20px rgba(0, 240, 255, 0.3);
 }
@@ -80,13 +78,57 @@ a {
   text-shadow: 0 0 12px rgba(255, 183, 0, 0.8), 0 0 24px rgba(255, 183, 0, 0.4);
 }
 
-/* Boss hit shake animation */
+/* Target Circle popping animation (2-second lifespan) */
+@keyframes targetSpawn {
+  0% { transform: scale(0.2); opacity: 0; }
+  20% { transform: scale(1.15); opacity: 1; }
+  30% { transform: scale(1); opacity: 1; }
+  85% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.3); opacity: 0; }
+}
+
+@keyframes circleTimerRing {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 180; }
+}
+
+.target-circle-btn {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ff0055 0%, #ff3300 70%, #990026 100%);
+  border: 3px solid #ffea00;
+  box-shadow: 0 0 20px #ff0055, inset 0 0 10px #ffffff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  animation: targetSpawn 2s linear forwards;
+  z-index: 10;
+  transition: transform 0.08s ease;
+}
+
+.target-circle-btn:active {
+  transform: scale(0.85) !important;
+}
+
+.target-inner-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 10px #ffffff;
+}
+
+/* Boss animations */
 @keyframes bossShake {
   0% { transform: translate(0, 0) rotate(0deg); filter: brightness(1); }
-  20% { transform: translate(-8px, 6px) rotate(-4deg); filter: brightness(1.8) drop-shadow(0 0 15px red); }
-  40% { transform: translate(8px, -6px) rotate(4deg); filter: brightness(2) drop-shadow(0 0 25px orange); }
-  60% { transform: translate(-6px, -4px) rotate(-2deg); filter: brightness(1.5); }
-  80% { transform: translate(4px, 4px) rotate(2deg); filter: brightness(1.2); }
+  20% { transform: translate(-10px, 8px) rotate(-6deg); filter: brightness(2) drop-shadow(0 0 20px red); }
+  40% { transform: translate(10px, -8px) rotate(6deg); filter: brightness(2.2) drop-shadow(0 0 30px orange); }
+  60% { transform: translate(-8px, -4px) rotate(-3deg); filter: brightness(1.5); }
+  80% { transform: translate(6px, 4px) rotate(3deg); filter: brightness(1.2); }
   100% { transform: translate(0, 0) rotate(0deg); filter: brightness(1); }
 }
 
@@ -96,24 +138,24 @@ a {
 
 @keyframes bossFloat {
   0%, 100% { transform: translateY(0px) scale(1); }
-  50% { transform: translateY(-10px) scale(1.02); }
+  50% { transform: translateY(-12px) scale(1.03); }
 }
 
 .boss-idle-animation {
-  animation: bossFloat 3.5s ease-in-out infinite;
+  animation: bossFloat 3.2s ease-in-out infinite;
 }
 
 /* Floating damage numbers */
 @keyframes floatDamage {
   0% { opacity: 1; transform: translateY(0) scale(0.8); }
-  30% { opacity: 1; transform: translateY(-30px) scale(1.3); }
-  100% { opacity: 0; transform: translateY(-70px) scale(1); }
+  30% { opacity: 1; transform: translateY(-35px) scale(1.4); }
+  100% { opacity: 0; transform: translateY(-80px) scale(1); }
 }
 
 .floating-damage {
   position: absolute;
   font-family: var(--font-game);
-  font-size: 2.4rem;
+  font-size: 2.5rem;
   font-weight: bold;
   color: #ff3366;
   text-shadow: 0 0 10px #ff0000, 2px 2px 0px #000;
@@ -124,7 +166,7 @@ a {
 
 @keyframes pulseGlow {
   0%, 100% { box-shadow: 0 0 15px rgba(255, 59, 0, 0.4); }
-  50% { box-shadow: 0 0 30px rgba(255, 59, 0, 0.8); }
+  50% { box-shadow: 0 0 35px rgba(255, 59, 0, 0.9); }
 }
 
 .pulse-glow {
@@ -138,77 +180,6 @@ a {
 
 .log-item-animated {
   animation: slideInLog 0.3s ease-out forwards;
-}
-
-/* --------------------------------------------------------------------------
-   [TARGET CIRCLE GAMEPLAY STYLES]
-   Weak Point Target Circles (2.0s lifetime timer)
-   -------------------------------------------------------------------------- */
-@keyframes targetSpawn {
-  0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0; }
-  50% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
-  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
-}
-
-@keyframes shrinkTimerRing {
-  0% { stroke-dashoffset: 0; }
-  100% { stroke-dashoffset: 188; } /* 2 * PI * r = 2 * 3.1415 * 30 ≈ 188 */
-}
-
-.target-circle-btn {
-  position: absolute;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 59, 0, 0.95) 0%, rgba(180, 0, 0, 0.85) 70%);
-  border: 3px solid #ffcc00;
-  box-shadow: 0 0 20px rgba(255, 59, 0, 0.8), inset 0 0 10px rgba(255, 255, 255, 0.5);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 50;
-  transform: translate(-50%, -50%);
-  animation: targetSpawn 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
-  transition: transform 0.1s ease, filter 0.1s ease;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.target-circle-btn:hover {
-  transform: translate(-50%, -50%) scale(1.12);
-  filter: brightness(1.2);
-}
-
-.target-circle-btn:active {
-  transform: translate(-50%, -50%) scale(0.92);
-}
-
-.target-timer-svg {
-  position: absolute;
-  top: -6px;
-  left: -6px;
-  width: 84px;
-  height: 84px;
-  pointer-events: none;
-}
-
-.target-timer-circle {
-  fill: none;
-  stroke: #00f0ff;
-  stroke-width: 4;
-  stroke-dasharray: 188;
-  stroke-dashoffset: 0;
-  transform-origin: center;
-  transform: rotate(-90deg);
-  animation: shrinkTimerRing 2s linear forwards;
-}
-
-.target-inner-crosshair {
-  color: #ffffff;
-  font-size: 1.6rem;
-  font-weight: bold;
-  text-shadow: 0 0 6px #000;
 }
 
 /* Scrollbar styling */

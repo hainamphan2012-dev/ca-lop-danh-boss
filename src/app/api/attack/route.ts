@@ -2,7 +2,7 @@
  * ============================================================================
  * [BACKEND API ROUTE]
  * File: src/app/api/attack/route.ts
- * Description: POST endpoint to process an attack on the boss and track Last Hit.
+ * Description: POST endpoint for attacking boss, handling 500 HP, last hits, & victory counter.
  * ============================================================================
  */
 
@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const rawName = body?.name;
-    const rawRoomId = body?.roomId;
+    const rawRoomCode = body?.roomCode;
 
     if (!rawName || typeof rawName !== "string" || !rawName.trim()) {
       return NextResponse.json(
@@ -23,14 +23,17 @@ export async function POST(request: Request) {
     }
 
     const playerName = rawName.trim();
-    const room = getOrCreateRoom(rawRoomId);
+    const room = getOrCreateRoom(rawRoomCode);
 
-    // Tự động thêm người chơi vào phòng nếu chưa có
+    // Tự động thêm vào danh sách phòng nếu chưa có
     if (!room.players.includes(playerName)) {
       room.players.push(playerName);
     }
+    if (room.victories[playerName] === undefined) {
+      room.victories[playerName] = 0;
+    }
 
-    // Nếu boss đã bị tiêu diệt
+    // Nếu boss đã bị hạ gục
     if (room.bossHp <= 0) {
       return NextResponse.json({
         success: false,
@@ -39,6 +42,7 @@ export async function POST(request: Request) {
         bossMaxHp: room.bossMaxHp,
         players: room.players,
         logs: room.logs.slice(0, 8),
+        victories: room.victories,
         lastHitPlayer: room.lastHitPlayer,
       });
     }
@@ -47,15 +51,33 @@ export async function POST(request: Request) {
     const damage = Math.floor(Math.random() * 16) + 5; // 5..20
 
     // Trừ máu boss (min 0)
-    room.bossHp = Math.max(0, room.bossHp - damage);
+    const nextHp = Math.max(0, room.bossHp - damage);
+    const isFinalStrike = room.bossHp > 0 && nextHp === 0;
 
-    // Nếu đòn đánh này khiến boss về 0 máu -> Ghi nhận người kết liễu!
-    if (room.bossHp === 0 && !room.lastHitPlayer) {
+    room.bossHp = nextHp;
+
+    // Xử lý Đòn Kết Liễu (Last Hit)
+    if (isFinalStrike) {
       room.lastHitPlayer = playerName;
+      room.victories[playerName] = (room.victories[playerName] || 0) + 1;
+
+      // Ghi log vinh danh đặc biệt
+      const victoryLog: LogEntry = {
+        id: `win-${Date.now()}`,
+        player: playerName,
+        damage,
+        message: `👑 ${playerName} GIÁNG ĐÒN KẾT LIỄU BOSS! (+1 Chiến thắng)`,
+        timestamp: new Date().toLocaleTimeString("vi-VN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      };
+      room.logs.unshift(victoryLog);
     }
 
-    // Tạo bản ghi log hành động
-    const newLog: LogEntry = {
+    // Ghi log hành động thường
+    const attackLog: LogEntry = {
       id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       player: playerName,
       damage,
@@ -67,8 +89,7 @@ export async function POST(request: Request) {
       }),
     };
 
-    // Thêm log mới lên đầu danh sách
-    room.logs.unshift(newLog);
+    room.logs.unshift(attackLog);
 
     if (room.logs.length > 20) {
       room.logs = room.logs.slice(0, 20);
@@ -77,14 +98,15 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       damage,
-      roomId: room.roomId,
       bossHp: room.bossHp,
       bossMaxHp: room.bossMaxHp,
       players: room.players,
       logs: room.logs.slice(0, 8),
+      victories: room.victories,
       lastHitPlayer: room.lastHitPlayer,
+      isFinalStrike,
     });
-  } catch {
+  } catch (err) {
     return NextResponse.json(
       { error: "Lỗi xử lý lượt tấn công!" },
       { status: 500 }
