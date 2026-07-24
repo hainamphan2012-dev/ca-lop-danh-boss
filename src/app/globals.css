@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * [FRONTEND STYLES] Global Game Stylesheet V3 - Warrior Raid Theme
+ * [FRONTEND STYLES] Global Game Stylesheet V4
  * File: src/app/globals.css
  * ============================================================================
  */
@@ -40,7 +40,6 @@ body {
   overflow-x: hidden;
 }
 
-/* Background subtle grid */
 body::before {
   content: "";
   position: fixed;
@@ -55,7 +54,6 @@ body::before {
   z-index: 0;
 }
 
-/* Glassmorphism panels */
 .glass-panel {
   background: var(--bg-card);
   backdrop-filter: blur(14px);
@@ -66,7 +64,6 @@ body::before {
               inset 0 1px 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-/* Glow Utility Text */
 .text-glow {
   text-shadow: 0 0 10px rgba(0, 240, 255, 0.7), 0 0 20px rgba(0, 240, 255, 0.3);
 }
@@ -122,10 +119,10 @@ body::before {
   box-shadow: 0 0 10px #ffffff;
 }
 
-/* Target Circle 2: SPECIAL PURPLE TARGET (0.75-second Lifespan, Bigger Size) */
+/* REQUIREMENT 3: SPECIAL PURPLE TARGET CIRCLE (1-second lifespan, no text, matches red circle design) */
 @keyframes targetPurpleSpawn {
-  0% { transform: scale(0.3) rotate(0deg); opacity: 0; }
-  15% { transform: scale(1.25) rotate(15deg); opacity: 1; }
+  0% { transform: scale(0.2) rotate(0deg); opacity: 0; }
+  20% { transform: scale(1.2) rotate(15deg); opacity: 1; }
   30% { transform: scale(1) rotate(0deg); opacity: 1; }
   80% { transform: scale(1) rotate(-10deg); opacity: 1; }
   100% { transform: scale(0.2) rotate(45deg); opacity: 0; }
@@ -133,18 +130,18 @@ body::before {
 
 .target-purple-btn {
   position: absolute;
-  width: 86px;
-  height: 86px;
+  width: 82px;
+  height: 82px;
   border-radius: 50%;
-  background: radial-gradient(circle, #f472b6 0%, #c084fc 40%, #7e22ce 100%);
-  border: 4px solid #facc15;
-  box-shadow: 0 0 35px #c084fc, inset 0 0 16px #ffffff;
+  background: radial-gradient(circle, #f472b6 0%, #c084fc 45%, #7e22ce 100%);
+  border: 3.5px solid #facc15;
+  box-shadow: 0 0 35px #c084fc, inset 0 0 14px #ffffff;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   user-select: none;
-  animation: targetPurpleSpawn 0.75s linear forwards; /* 0.75 seconds! */
+  animation: targetPurpleSpawn 1s linear forwards; /* 1 second lifespan! */
   z-index: 20;
   transition: transform 0.05s ease;
 }
@@ -153,12 +150,12 @@ body::before {
   transform: scale(0.8) !important;
 }
 
-.target-purple-inner {
-  font-size: 1rem;
-  font-weight: 900;
-  color: #fff;
-  font-family: var(--font-game);
-  text-shadow: 0 0 6px #000;
+.target-purple-inner-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 14px #ffffff;
 }
 
 /* Boss animations */
@@ -213,6 +210,18 @@ body::before {
   pointer-events: none;
   animation: floatDamage 1.1s forwards ease-out;
   z-index: 110;
+}
+
+.floating-heal-green {
+  position: absolute;
+  font-family: var(--font-game);
+  font-size: 2.8rem;
+  font-weight: 900;
+  color: #10b981;
+  text-shadow: 0 0 14px #10b981, 2px 2px 0px #000;
+  pointer-events: none;
+  animation: floatDamage 1.1s forwards ease-out;
+  z-index: 105;
 }
 
 @keyframes pulseGlow {

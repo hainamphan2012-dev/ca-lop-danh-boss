@@ -2,7 +2,7 @@
  * ============================================================================
  * [BACKEND API ROUTE]
  * File: src/app/api/attack/route.ts
- * Description: POST endpoint processing target hits (regular 5-20 dmg vs purple super target 25-40 dmg).
+ * Description: POST endpoint for hitting targets (5-20 / 25-40 dmg) or missing (boss heals 5-10 HP).
  * ============================================================================
  */
 
@@ -15,10 +15,11 @@ export async function POST(request: Request) {
     const rawName = body?.name;
     const rawRoomCode = body?.roomCode;
     const isPurpleTarget = Boolean(body?.isPurpleTarget);
+    const isMiss = Boolean(body?.isMiss);
 
     if (!rawName || typeof rawName !== "string" || !rawName.trim()) {
       return NextResponse.json(
-        { error: "Vui lòng nhập tên chiến binh trước khi tấn công!" },
+        { error: "Vui lòng nhập tên chiến binh!" },
         { status: 400 }
       );
     }
@@ -42,7 +43,41 @@ export async function POST(request: Request) {
       });
     }
 
-    // Damage calculation: Purple target = 25-40 dmg, Regular target = 5-20 dmg
+    // REQUIREMENT 1: MISS ATTACK -> BOSS HEALS 5-10 HP
+    if (isMiss) {
+      const heal = Math.floor(Math.random() * 6) + 5; // 5..10 HP heal
+      room.bossHp = Math.min(room.bossMaxHp, room.bossHp + heal);
+
+      const missLog: LogEntry = {
+        id: `miss-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        player: playerName,
+        damage: -heal,
+        message: `⚠️ ${playerName} đánh trượt! Boss hồi ${heal} máu!`,
+        timestamp: new Date().toLocaleTimeString("vi-VN", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      };
+
+      room.logs.unshift(missLog);
+      if (room.logs.length > 20) room.logs = room.logs.slice(0, 20);
+
+      return NextResponse.json({
+        success: true,
+        isMiss: true,
+        heal,
+        bossHp: room.bossHp,
+        bossMaxHp: room.bossMaxHp,
+        players: room.players,
+        onlinePlayers: getOnlineWarriors(room),
+        logs: room.logs.slice(0, 8),
+        victories: room.victories,
+        lastHitPlayer: room.lastHitPlayer,
+      });
+    }
+
+    // REGULAR & PURPLE HIT ATTACKS
     let damage: number;
     if (isPurpleTarget) {
       damage = Math.floor(Math.random() * 16) + 25; // 25..40
@@ -55,7 +90,6 @@ export async function POST(request: Request) {
 
     room.bossHp = nextHp;
 
-    // Last Hit Finisher processing
     if (isFinalStrike) {
       room.lastHitPlayer = playerName;
       room.victories[playerName] = (room.victories[playerName] || 0) + 1;
@@ -74,13 +108,12 @@ export async function POST(request: Request) {
       room.logs.unshift(victoryLog);
     }
 
-    // Action log entry
     const attackLog: LogEntry = {
       id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       player: playerName,
       damage,
       message: isPurpleTarget
-        ? `⚡ ${playerName} BẤM TRÚNG ĐIỂM TÍM GÂY CHÍ MẠNG ${damage} MÁU!`
+        ? `⚡ ${playerName} BẤM TRÚNG ĐIỂM TÍM CHÍ MẠNG ${damage} MÁU!`
         : `${playerName} chém trúng ${damage} máu!`,
       timestamp: new Date().toLocaleTimeString("vi-VN", {
         hour: "2-digit",
@@ -90,10 +123,7 @@ export async function POST(request: Request) {
     };
 
     room.logs.unshift(attackLog);
-
-    if (room.logs.length > 20) {
-      room.logs = room.logs.slice(0, 20);
-    }
+    if (room.logs.length > 20) room.logs = room.logs.slice(0, 20);
 
     return NextResponse.json({
       success: true,

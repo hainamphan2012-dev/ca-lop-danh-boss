@@ -2,12 +2,14 @@
 
 /**
  * ============================================================================
- * [FRONTEND REACT CLIENT COMPONENT V3]
+ * [FRONTEND REACT CLIENT COMPONENT V4]
  * File: src/app/page.tsx
- * Description: Warrior Raid Game UI V3.
- * Features: Pure Target-Circle Combat (No buttons), 500 HP Ignis Boss, 
- * 0.75s Purple Super Targets (every 10-15s), Real-time Online Warriors, 
- * Permanent Leaderboard, and "Created by Nam" Footer.
+ * Description: Warrior Raid Game UI V4.
+ * Features:
+ * 1. Miss click penalty -> Boss heals 5-10 HP.
+ * 2. Footer date: Created by Nam (24/07/2026).
+ * 3. Purple circle: 1s lifespan, 5-10s spawn frequency, no text inside (clean dot design).
+ * 4. Interactive In-Game README / Game Guide Modal popup.
  * ============================================================================
  */
 
@@ -34,10 +36,10 @@ interface RoomStateResponse {
 
 interface TargetCircle {
   id: string;
-  x: number; // percentage 15% - 82%
-  y: number; // percentage 15% - 80%
+  x: number;
+  y: number;
   spawnTime: number;
-  isPurple: boolean; // true = Special Purple Target (0.75s, 25-40 dmg)
+  isPurple: boolean;
 }
 
 interface FloatingText {
@@ -45,7 +47,7 @@ interface FloatingText {
   text: string;
   x: number;
   y: number;
-  isPurple?: boolean;
+  type: "red" | "purple" | "heal";
 }
 
 export default function WarriorRaidGame() {
@@ -68,16 +70,19 @@ export default function WarriorRaidGame() {
   const [targets, setTargets] = useState<TargetCircle[]>([]);
   const [isAttacking, setIsAttacking] = useState<boolean>(false);
   const [isBossHit, setIsBossHit] = useState<boolean>(false);
-  const [floatingDamages, setFloatingDamages] = useState<FloatingText[]>([]);
+  const [floatingTexts, setFloatingTexts] = useState<FloatingText[]>([]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [joinError, setJoinError] = useState<string>("");
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"leaderboard" | "online">("leaderboard");
+  
+  // REQUIREMENT 4: READ-ME GUIDE MODAL POPUP
+  const [showReadmeModal, setShowReadmeModal] = useState<boolean>(false);
 
   const bossArenaRef = useRef<HTMLDivElement>(null);
 
   // --------------------------------------------------------------------------
-  // [AUDIO SYNTHESIZER] Retro Combat Sounds
+  // [AUDIO SYNTHESIZER] Combat Sounds
   // --------------------------------------------------------------------------
   const playHitSound = useCallback((isPurple = false) => {
     if (!soundEnabled || typeof window === "undefined") return;
@@ -90,14 +95,12 @@ export default function WarriorRaidGame() {
       const gain = ctx.createGain();
       
       if (isPurple) {
-        // Critical Purple Hit Sound
         osc.type = "square";
-        osc.frequency.setValueAtTime(450, ctx.currentTime);
+        osc.frequency.setValueAtTime(480, ctx.currentTime);
         osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.25);
         gain.gain.setValueAtTime(0.5, ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
       } else {
-        // Regular Slash Sound
         osc.type = "sawtooth";
         osc.frequency.setValueAtTime(220, ctx.currentTime);
         osc.frequency.exponentialRampToValueAtTime(50, ctx.currentTime + 0.15);
@@ -110,7 +113,31 @@ export default function WarriorRaidGame() {
       osc.start();
       osc.stop(ctx.currentTime + (isPurple ? 0.25 : 0.15));
     } catch {
-      // Ignore audio policy restriction
+      // Ignore audio error
+    }
+  }, [soundEnabled]);
+
+  const playMissSound = useCallback(() => {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(120, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(280, ctx.currentTime + 0.2);
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.2);
+    } catch {
+      // Ignore audio error
     }
   }, [soundEnabled]);
 
@@ -166,7 +193,6 @@ export default function WarriorRaidGame() {
     }
   }, [roomCode, playerName]);
 
-  // Restore saved warrior & room session from localStorage
   useEffect(() => {
     const savedName = localStorage.getItem("ca_lop_danh_boss_player_name");
     const savedRoom = localStorage.getItem("ca_lop_danh_boss_room_code");
@@ -175,7 +201,6 @@ export default function WarriorRaidGame() {
     if (savedName && savedRoom) setHasJoined(true);
   }, []);
 
-  // Polling state every 2 seconds
   useEffect(() => {
     if (hasJoined) {
       fetchGameState();
@@ -191,9 +216,9 @@ export default function WarriorRaidGame() {
   }, [bossHp, hasJoined, playVictorySound]);
 
   // --------------------------------------------------------------------------
-  // [TARGET CIRCLE SPAWNING SYSTEM]
-  // 1. Regular Red Circles (2-second lifespan, spawns every 1.1s)
-  // 2. REQUIREMENT 4: Super Purple Target (0.75-second lifespan, spawns every 10-15s)
+  // [REQUIREMENT 3]: TARGET CIRCLE SPAWNING SYSTEM
+  // 1. Red Circles: 2s lifespan, spawns every 1.1s
+  // 2. Purple Circles: 1s lifespan, spawns every 5 to 10 seconds!
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!hasJoined || bossHp <= 0) {
@@ -201,18 +226,16 @@ export default function WarriorRaidGame() {
       return;
     }
 
-    // 1. Regular Red Circle Spawner (2s lifespan)
+    // 1. Red Circle Spawner (2s lifespan)
     const redInterval = setInterval(() => {
       setTargets((prev) => {
         const now = Date.now();
-        // Filter out expired targets
         const active = prev.filter((t) => {
-          const lifespan = t.isPurple ? 750 : 2000; // 0.75s for Purple, 2s for Red
+          const lifespan = t.isPurple ? 1000 : 2000; // 1s for Purple, 2s for Red
           return now - t.spawnTime < lifespan;
         });
 
-        // Max 3 active targets
-        if (active.length >= 3) return active;
+        if (active.length >= 4) return active;
 
         const newRed: TargetCircle = {
           id: `red-${now}-${Math.random()}`,
@@ -226,14 +249,14 @@ export default function WarriorRaidGame() {
       });
     }, 1100);
 
-    // 2. REQUIREMENT 4: SPECIAL PURPLE TARGET SPAWNER (Every 10-15 seconds, 0.75s lifespan!)
+    // 2. REQUIREMENT 3: PURPLE TARGET SPAWNER (Every 5 to 10 seconds, 1s lifespan!)
     const scheduleNextPurple = () => {
-      const delayMs = Math.floor(Math.random() * 5000) + 10000; // 10..15 seconds
+      const delayMs = Math.floor(Math.random() * 5000) + 5000; // 5..10 seconds
       return setTimeout(() => {
         setTargets((prev) => {
           const now = Date.now();
           const active = prev.filter((t) => {
-            const lifespan = t.isPurple ? 750 : 2000;
+            const lifespan = t.isPurple ? 1000 : 2000;
             return now - t.spawnTime < lifespan;
           });
 
@@ -242,13 +265,12 @@ export default function WarriorRaidGame() {
             x: Math.floor(Math.random() * 60) + 20,
             y: Math.floor(Math.random() * 55) + 20,
             spawnTime: now,
-            isPurple: true, // Super Purple Target!
+            isPurple: true, // Purple Target (1s Lifespan)
           };
 
           return [...active, newPurple];
         });
 
-        // Loop next purple target spawn
         purpleTimerRef.current = scheduleNextPurple();
       }, delayMs);
     };
@@ -266,9 +288,6 @@ export default function WarriorRaidGame() {
     setRoomCode(randomCode);
   };
 
-  // --------------------------------------------------------------------------
-  // [JOIN ROOM HANDLER]
-  // --------------------------------------------------------------------------
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     setJoinError("");
@@ -311,16 +330,16 @@ export default function WarriorRaidGame() {
   };
 
   // --------------------------------------------------------------------------
-  // [REQUIREMENT 1]: ATTACK BY CLICKING TARGET CIRCLES ONLY! (No Button)
+  // [TARGET HIT CLICK HANDLER]
   // --------------------------------------------------------------------------
-  const handleTargetClick = async (target: TargetCircle) => {
+  const handleTargetClick = async (target: TargetCircle, e: React.MouseEvent) => {
+    e.stopPropagation(); // Stop click from propagating to arena background miss handler
     if (!playerName || isAttacking || bossHp <= 0) return;
 
     setIsAttacking(true);
     setIsBossHit(true);
     playHitSound(target.isPurple);
 
-    // Despawn clicked target immediately
     setTargets((prev) => prev.filter((t) => t.id !== target.id));
     setTimeout(() => setIsBossHit(false), 350);
 
@@ -344,7 +363,6 @@ export default function WarriorRaidGame() {
         setVictories(data.victories || {});
         if (data.lastHitPlayer) setLastHitPlayer(data.lastHitPlayer);
 
-        // Floating Damage Animation
         const randomX = Math.floor(Math.random() * 100) - 50;
         const randomY = Math.floor(Math.random() * 40) - 20;
         const newDmg: FloatingText = {
@@ -352,18 +370,62 @@ export default function WarriorRaidGame() {
           text: target.isPurple ? `💥 CHÍ MẠNG -${data.damage}` : `-${data.damage}`,
           x: randomX,
           y: randomY,
-          isPurple: target.isPurple,
+          type: target.isPurple ? "purple" : "red",
         };
-        setFloatingDamages((prev) => [...prev, newDmg]);
+        setFloatingTexts((prev) => [...prev, newDmg]);
 
         setTimeout(() => {
-          setFloatingDamages((prev) => prev.filter((item) => item.id !== newDmg.id));
+          setFloatingTexts((prev) => prev.filter((item) => item.id !== newDmg.id));
         }, 1000);
       }
     } catch (err) {
       console.error("Lỗi đòn đánh:", err);
     } finally {
-      setTimeout(() => setIsAttacking(false), 150);
+      setTimeout(() => setIsAttacking(false), 120);
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // [REQUIREMENT 1]: MISS CLICK HANDLER -> BOSS HEALS 5-10 HP!
+  // --------------------------------------------------------------------------
+  const handleArenaMissClick = async () => {
+    if (!playerName || isAttacking || bossHp <= 0) return;
+
+    playMissSound();
+
+    try {
+      const res = await fetch("/api/attack", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: playerName,
+          roomCode,
+          isMiss: true, // Miss attack!
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success && data.heal) {
+        setBossHp(data.bossHp);
+        setLogs(data.logs || []);
+
+        const randomX = Math.floor(Math.random() * 100) - 50;
+        const randomY = Math.floor(Math.random() * 40) - 20;
+        const healText: FloatingText = {
+          id: Date.now() + Math.random(),
+          text: `+${data.heal} HP (Boss Hồi Máu!)`,
+          x: randomX,
+          y: randomY,
+          type: "heal",
+        };
+        setFloatingTexts((prev) => [...prev, healText]);
+
+        setTimeout(() => {
+          setFloatingTexts((prev) => prev.filter((item) => item.id !== healText.id));
+        }, 1000);
+      }
+    } catch (err) {
+      console.error("Lỗi đòn đánh trượt:", err);
     }
   };
 
@@ -385,7 +447,6 @@ export default function WarriorRaidGame() {
     }
   };
 
-  // Sort Leaderboard entries by total victory count (All time)
   const sortedLeaderboard = Object.entries(victories)
     .sort(([, winsA], [, winsB]) => winsB - winsA);
 
@@ -397,7 +458,7 @@ export default function WarriorRaidGame() {
   };
 
   // --------------------------------------------------------------------------
-  // [VIEW 1]: JOIN & ROOM CREATION SCREEN (WARRIOR THEME)
+  // [VIEW 1]: JOIN SCREEN
   // --------------------------------------------------------------------------
   if (!hasJoined) {
     return (
@@ -440,7 +501,7 @@ export default function WarriorRaidGame() {
                     background: !isCreatingRoom ? "rgba(0, 240, 255, 0.15)" : "rgba(255, 255, 255, 0.05)",
                   }}
                 >
-                  🔑 Nhập Mã Bang Hội
+                  🔑 Nhập Mã Bang
                 </button>
                 <button
                   type="button"
@@ -454,7 +515,7 @@ export default function WarriorRaidGame() {
                     background: isCreatingRoom ? "rgba(255, 183, 0, 0.15)" : "rgba(255, 255, 255, 0.05)",
                   }}
                 >
-                  ➕ Lập Bang Hội Mới
+                  ➕ Tạo Bang Mới
                 </button>
               </div>
 
@@ -487,13 +548,9 @@ export default function WarriorRaidGame() {
             </button>
           </form>
 
-          <div style={styles.footerTip}>
-            <span>⚡ <i>Siêu Điểm Tím xuất hiện mỗi 10-15s (chỉ trong 0.75s) cho 25-40 Sát Thương Chí Mạng!</i></span>
-          </div>
-
-          {/* FOOTER: Created by Nam */}
+          {/* REQUIREMENT 2: CREATED BY NAM (24/07/2026) */}
           <footer style={styles.footerBranding}>
-            <span>Created by <b>Nam</b></span> |{" "}
+            <span>Created by <b>Nam</b> (24/07/2026)</span> |{" "}
             <a
               href="https://github.com/hainamphan2012-dev/ca-lop-danh-boss"
               target="_blank"
@@ -509,7 +566,7 @@ export default function WarriorRaidGame() {
   }
 
   // --------------------------------------------------------------------------
-  // [VIEW 2]: MAIN RAID BATTLEFIELD SCREEN
+  // [VIEW 2]: RAID BATTLEFIELD SCREEN
   // --------------------------------------------------------------------------
   return (
     <div style={styles.battleContainer}>
@@ -523,22 +580,24 @@ export default function WarriorRaidGame() {
             🔑 Bang: <b>{roomCode}</b>
           </span>
           <span style={styles.playerCountBadge}>
-            🟢 {onlinePlayers.length} Chiến binh Online
+            🟢 {onlinePlayers.length} Online
           </span>
         </div>
 
         <div style={styles.headerRight}>
-          <div style={styles.userInfo}>
-            <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Dũng sĩ:</span>
-            <strong style={{ color: "var(--secondary-accent)", fontSize: "1.05rem" }}>
-              {playerName}
-            </strong>
-          </div>
+          {/* REQUIREMENT 4: IN-GAME README / GAME GUIDE MODAL BUTTON */}
+          <button
+            onClick={() => setShowReadmeModal(true)}
+            style={styles.btnGuideModal}
+          >
+            📖 Hướng Dẫn (README)
+          </button>
+          
           <button
             onClick={() => setSoundEnabled(!soundEnabled)}
             style={styles.btnToggleSound}
           >
-            {soundEnabled ? "🔊 Âm thanh: Bật" : "🔇 Âm thanh: Tắt"}
+            {soundEnabled ? "🔊 Âm thanh" : "🔇 Tắt âm"}
           </button>
           <button
             onClick={() => {
@@ -555,7 +614,7 @@ export default function WarriorRaidGame() {
       {/* MAIN BATTLE GRID */}
       <main style={styles.mainGrid}>
         
-        {/* LEFT PANEL: LEADERBOARD PERMANENT & ONLINE WARRIORS */}
+        {/* LEFT PANEL: PERMANENT LEADERBOARD & ONLINE WARRIORS */}
         <section className="glass-panel" style={styles.sidePanel}>
           <div style={styles.tabHeaderRow}>
             <button
@@ -566,7 +625,7 @@ export default function WarriorRaidGame() {
                 borderBottom: activeTab === "leaderboard" ? "2px solid var(--gold-accent)" : "none",
               }}
             >
-              🏆 BẢNG XẾP HẠNG (ALL-TIME)
+              🏆 XẾP HẠNG (ALL-TIME)
             </button>
             <button
               onClick={() => setActiveTab("online")}
@@ -580,7 +639,6 @@ export default function WarriorRaidGame() {
             </button>
           </div>
 
-          {/* TAB 1: PERMANENT LEADERBOARD (Tất cả mọi người từ trước tới nay) */}
           {activeTab === "leaderboard" && (
             <div style={styles.playerScrollArea}>
               {sortedLeaderboard.length === 0 ? (
@@ -610,7 +668,6 @@ export default function WarriorRaidGame() {
             </div>
           )}
 
-          {/* TAB 2: ONLINE WARRIORS ONLY (Chỉ những người đang online) */}
           {activeTab === "online" && (
             <div style={styles.playerScrollArea}>
               {onlinePlayers.length === 0 ? (
@@ -634,7 +691,7 @@ export default function WarriorRaidGame() {
           )}
         </section>
 
-        {/* CENTER STAGE: BOSS ARENA WITH TARGET CIRCLES ONLY */}
+        {/* CENTER STAGE: BOSS ARENA WITH MISS CLICK HANDLER */}
         <section className="glass-panel" style={styles.centerStage}>
           <div style={styles.bossHeader}>
             <span style={styles.bossTypeTag}>🔥 TRÙM BÁ VƯƠNG [500 HP] - BANG {roomCode}</span>
@@ -642,52 +699,54 @@ export default function WarriorRaidGame() {
               HỎA LONG TÀ THẦN - IGNIS
             </h1>
             <p style={{ fontSize: "0.85rem", color: "var(--gold-accent)", marginTop: "4px" }}>
-              ⚡ Nhanh tay click vào các <b>hình tròn năng lượng</b> trên thân quái vật để gây sát thương!
+              ⚡ Click chuẩn xác các <b>vòng tròn năng lượng</b>! (⚠️ Đánh trượt làm Boss hồi 5-10 HP!)
             </p>
           </div>
 
-          {/* BOSS ARENA CONTAINER */}
+          {/* BOSS ARENA CONTAINER WITH MISS CLICK LISTENER */}
           <div
             ref={bossArenaRef}
+            onClick={handleArenaMissClick} // REQUIREMENT 1: MISS ATTACK LISTENER
             style={styles.bossArenaContainer}
             className={isBossHit ? "boss-hit-animation" : "boss-idle-animation"}
+            title="Sàn đấu Boss (Bấm trượt sẽ làm Boss hồi máu!)"
           >
-            {/* Floating Damage Numbers */}
-            {floatingDamages.map((item) => (
+            {/* Floating Damage & Heal Numbers */}
+            {floatingTexts.map((item) => (
               <div
                 key={item.id}
-                className={item.isPurple ? "floating-damage-purple" : "floating-damage"}
+                className={
+                  item.type === "purple"
+                    ? "floating-damage-purple"
+                    : item.type === "heal"
+                    ? "floating-heal-green"
+                    : "floating-damage"
+                }
                 style={{ left: `calc(50% + ${item.x}px)`, top: `calc(40% + ${item.y}px)` }}
               >
                 {item.text}
               </div>
             ))}
 
-            {/* REQUIREMENT 1 & 4: TARGET CIRCLES ONLY (RED 2s vs PURPLE 0.75s) */}
+            {/* REQUIREMENT 3: TARGET CIRCLES (RED 2s vs PURPLE 1s, NO TEXT INSIDE) */}
             {bossHp > 0 &&
               targets.map((target) => (
                 <button
                   key={target.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleTargetClick(target);
-                  }}
+                  onClick={(e) => handleTargetClick(target, e)}
                   className={target.isPurple ? "target-purple-btn" : "target-circle-btn"}
                   style={{
                     left: `${target.x}%`,
                     top: `${target.y}%`,
                   }}
-                  title={target.isPurple ? "SIÊU ĐIỂM TÍM (25-40 DMG - 0.75s)!" : "CLICK ĐÁNH BOSS!"}
+                  title={target.isPurple ? "Điểm Tím Chí Mạng (25-40 DMG - Tồn tại 1s)!" : "Điểm Đỏ (5-20 DMG - Tồn tại 2s)"}
                 >
-                  {target.isPurple ? (
-                    <span className="target-purple-inner">⚡25-40</span>
-                  ) : (
-                    <div className="target-inner-dot" />
-                  )}
+                  {/* Clean Dot Design for both Red and Purple Circles! */}
+                  <div className={target.isPurple ? "target-purple-inner-dot" : "target-inner-dot"} />
                 </button>
               ))}
 
-            {/* Boss Dragon Graphic Avatar */}
+            {/* Boss Avatar */}
             <div style={styles.bossGraphicBox}>
               {bossHp <= 0 ? (
                 <div style={{ fontSize: "6.5rem", filter: "grayscale(1) opacity(0.6)" }}>
@@ -740,7 +799,7 @@ export default function WarriorRaidGame() {
           </div>
 
           <div style={styles.battleInstructionBanner}>
-            <span>🔴 Điểm Đỏ (2s): <b>5-20 DMG</b> | 🟣 Điểm Tím (0.75s - Mỗi 10-15s): <b>25-40 DMG Chí Mạng!</b></span>
+            <span>🔴 Đỏ (2s): <b>5-20 DMG</b> | 🟣 Tím (1s - Mỗi 5-10s): <b>25-40 DMG Chí Mạng!</b> | ⚠️ Đánh trượt: <b>Boss +5..10 HP</b></span>
           </div>
         </section>
 
@@ -751,7 +810,7 @@ export default function WarriorRaidGame() {
           </h3>
           <div style={styles.logScrollArea}>
             {logs.length === 0 ? (
-              <p style={styles.emptyText}>Bấm nhanh vào các hình tròn đỏ và tím trên thân boss để tấn công!</p>
+              <p style={styles.emptyText}>Bấm chuẩn xác các hình tròn đỏ và tím trên thân boss để tấn công!</p>
             ) : (
               logs.slice(0, 8).map((log, index) => (
                 <div
@@ -763,11 +822,15 @@ export default function WarriorRaidGame() {
                       ? "#ffd700"
                       : log.message.includes("CHÍ MẠNG")
                       ? "#b026ff"
+                      : log.message.includes("trượt")
+                      ? "#10b981"
                       : "var(--primary-accent)",
                     background: log.message.includes("KẾT LIỄU")
                       ? "rgba(255, 215, 0, 0.15)"
                       : log.message.includes("CHÍ MẠNG")
                       ? "rgba(176, 38, 255, 0.18)"
+                      : log.message.includes("trượt")
+                      ? "rgba(16, 185, 129, 0.15)"
                       : "rgba(0, 0, 0, 0.3)",
                   }}
                 >
@@ -777,7 +840,9 @@ export default function WarriorRaidGame() {
                   </div>
                   <div style={styles.logBodyRow}>
                     <span style={styles.logMessageText}>{log.message}</span>
-                    <span style={styles.logDamageTag}>-{log.damage} HP</span>
+                    <span style={styles.logDamageTag}>
+                      {log.damage > 0 ? `-${log.damage} HP` : `+${Math.abs(log.damage)} HP`}
+                    </span>
                   </div>
                 </div>
               ))
@@ -786,7 +851,7 @@ export default function WarriorRaidGame() {
         </section>
       </main>
 
-      {/* VICTORY OVERLAY WITH LAST-HIT CHAMPION */}
+      {/* VICTORY OVERLAY */}
       {bossHp === 0 && (
         <div style={styles.victoryOverlay}>
           <div className="glass-panel" style={styles.victoryCard}>
@@ -835,9 +900,55 @@ export default function WarriorRaidGame() {
         </div>
       )}
 
-      {/* REQUIREMENT 5: FOOTER CREATED BY NAM & GITHUB LINK */}
+      {/* REQUIREMENT 4: IN-GAME README / GAME GUIDE MODAL */}
+      {showReadmeModal && (
+        <div style={styles.victoryOverlay}>
+          <div className="glass-panel" style={styles.readmeModalCard}>
+            <div style={styles.modalHeader}>
+              <h2 className="text-glow-gold" style={{ fontSize: "1.5rem" }}>
+                📖 HƯỚNG DẪN CHƠI GAME (README)
+              </h2>
+              <button
+                onClick={() => setShowReadmeModal(false)}
+                style={styles.btnCloseModal}
+              >
+                ✖ Đóng
+              </button>
+            </div>
+
+            <div style={styles.readmeModalBody}>
+              <h3 style={{ color: "#ff8c00" }}>⚔️ Cốt Truyện & Nhiệm Vụ</h3>
+              <p>
+                Cùng các chiến binh tập hợp vào Bang Hội để đánh bại <b>HỎA LONG TÀ THẦN IGNIS</b> (500 HP). 
+                Tất cả thành viên trong bang sẽ cùng nhau tấn công quái vật theo thời gian thực (real-time).
+              </p>
+
+              <h3 style={{ color: "#00f0ff", marginTop: "12px" }}>🎯 Quy Tắc Chiến Đấu (Các Loại Điểm Năng Lượng)</h3>
+              <ul style={{ paddingLeft: "20px", display: "flex", flexDirection: "column", gap: "6px" }}>
+                <li>
+                  🔴 <b>Điểm Đỏ Năng Lượng</b>: Xuất hiện liên tục, tồn tại trong <b>2 giây</b> ➔ Gây từ <b>5 đến 20 Sát Thương</b>.
+                </li>
+                <li>
+                  🟣 <b>Điểm Tím Chí Mạng</b>: Xuất hiện ngẫu nhiên mỗi <b>5 - 10 giây</b>, chỉ tồn tại trong <b>1 giây (1000ms)</b> ➔ Gây từ <b>25 đến 40 Sát Thương Chí Mạng</b>!
+                </li>
+                <li>
+                  ⚠️ <b>Đánh Trượt Mục Tiêu</b>: Nếu click vào khoảng trống trên sàn đấu quái vật, đòn đánh bị trượt làm <b>Boss hồi 5 đến 10 HP</b>!
+                </li>
+              </ul>
+
+              <h3 style={{ color: "#ffd700", marginTop: "12px" }}>🏆 Đòn Kết Liễu & Bảng Xếp Hạng</h3>
+              <p>
+                - Chiến binh ra đòn kết liễu khiến Boss về 0 HP sẽ vinh dự nhận <b>+1 Lượt chiến thắng</b>.<br />
+                - <b>Bảng Xếp Hạng</b> lưu giữ vĩnh viễn thứ hạng thắng kể cả khi out ra vào lại.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REQUIREMENT 2: FOOTER CREATED BY NAM (24/07/2026) */}
       <footer style={styles.pageFooter}>
-        <span>Created by <b>Nam</b></span>
+        <span>Created by <b>Nam</b> (24/07/2026)</span>
         <span style={{ opacity: 0.4 }}>|</span>
         <a
           href="https://github.com/hainamphan2012-dev/ca-lop-danh-boss"
@@ -968,11 +1079,6 @@ const styles: { [key: string]: React.CSSProperties } = {
     borderRadius: "12px",
     cursor: "pointer",
   },
-  footerTip: {
-    fontSize: "0.85rem",
-    color: "var(--text-muted)",
-  },
-
   footerBranding: {
     marginTop: "12px",
     fontSize: "0.88rem",
@@ -1035,12 +1141,17 @@ const styles: { [key: string]: React.CSSProperties } = {
   headerRight: {
     display: "flex",
     alignItems: "center",
-    gap: "12px",
+    gap: "10px",
   },
-  userInfo: {
-    display: "flex",
-    alignItems: "center",
-    gap: "6px",
+  btnGuideModal: {
+    background: "rgba(255, 183, 0, 0.2)",
+    border: "1px solid var(--gold-accent)",
+    color: "var(--gold-accent)",
+    padding: "6px 12px",
+    borderRadius: "8px",
+    cursor: "pointer",
+    fontSize: "0.85rem",
+    fontWeight: "bold",
   },
   btnToggleSound: {
     background: "rgba(255, 255, 255, 0.08)",
@@ -1190,11 +1301,13 @@ const styles: { [key: string]: React.CSSProperties } = {
     borderRadius: "16px",
     border: "1px dashed rgba(176, 38, 255, 0.25)",
     overflow: "hidden",
+    cursor: "crosshair",
   },
   bossGraphicBox: {
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    pointerEvents: "none",
   },
 
   hpSection: {
@@ -1236,7 +1349,7 @@ const styles: { [key: string]: React.CSSProperties } = {
 
   battleInstructionBanner: {
     textAlign: "center",
-    fontSize: "0.88rem",
+    fontSize: "0.85rem",
     color: "var(--text-muted)",
     background: "rgba(0, 0, 0, 0.3)",
     padding: "8px 16px",
@@ -1359,6 +1472,43 @@ const styles: { [key: string]: React.CSSProperties } = {
     border: "none",
     borderRadius: "12px",
     cursor: "pointer",
+  },
+
+  readmeModalCard: {
+    maxWidth: "600px",
+    width: "100%",
+    padding: "24px 28px",
+    display: "flex",
+    flexDirection: "column",
+    gap: "16px",
+    border: "2px solid var(--gold-accent)",
+    boxShadow: "0 0 40px rgba(255, 183, 0, 0.35)",
+    maxHeight: "85vh",
+    overflowY: "auto",
+  },
+  modalHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    borderBottom: "1px solid rgba(255, 255, 255, 0.15)",
+    paddingBottom: "12px",
+  },
+  btnCloseModal: {
+    background: "rgba(255, 255, 255, 0.1)",
+    border: "1px solid rgba(255, 255, 255, 0.2)",
+    color: "#fff",
+    padding: "6px 14px",
+    borderRadius: "8px",
+    cursor: "pointer",
+    fontWeight: "bold",
+  },
+  readmeModalBody: {
+    fontSize: "0.92rem",
+    lineHeight: "1.6",
+    color: "var(--text-main)",
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
   },
 
   pageFooter: {
