@@ -1,8 +1,8 @@
 /**
  * ============================================================================
- * [BACKEND] Shared Multi-Room Game State Store V3
+ * [BACKEND] Shared Multi-Room Game State Store V5
  * File: src/app/api/store.ts
- * Description: Stores warrior rooms, 500 HP Boss, online tracking, last hit & leaderboards.
+ * Description: Permanent in-memory room store. Never resets bossHp on user join or polling.
  * ============================================================================
  */
 
@@ -19,9 +19,9 @@ export interface RoomState {
   bossHp: number;
   bossMaxHp: number;
   players: string[];
-  playerLastActive: Record<string, number>; // { [playerName]: timestamp }
+  playerLastActive: Record<string, number>;
   logs: LogEntry[];
-  victories: Record<string, number>; // { [playerName]: winCount } (All time)
+  victories: Record<string, number>;
   lastHitPlayer?: string;
   createdAt: number;
 }
@@ -63,7 +63,7 @@ export function getOrCreateRoom(roomCode?: string): RoomState {
 }
 
 /**
- * Updates player activity heartbeat to track online status
+ * Updates player activity heartbeat to track online status without modifying bossHp
  */
 export function updatePlayerActivity(room: RoomState, playerName: string) {
   if (!room.players.includes(playerName)) {
@@ -84,7 +84,7 @@ export function updatePlayerActivity(room: RoomState, playerName: string) {
  */
 export function getOnlineWarriors(room: RoomState): string[] {
   const now = Date.now();
-  const cutoff = 12000; // 12s cutoff
+  const cutoff = 12000;
   if (!room.playerLastActive) return room.players;
   return room.players.filter(
     (p) => room.playerLastActive[p] && now - room.playerLastActive[p] < cutoff
@@ -92,7 +92,7 @@ export function getOnlineWarriors(room: RoomState): string[] {
 }
 
 /**
- * Resets a room's boss HP while retaining permanent leaderboard stats
+ * Resets a room's boss HP ONLY when explicitly triggered by reset API
  */
 export function resetRoomBoss(roomCode?: string): RoomState {
   const room = getOrCreateRoom(roomCode);

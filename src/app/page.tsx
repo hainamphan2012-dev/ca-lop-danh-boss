@@ -2,14 +2,12 @@
 
 /**
  * ============================================================================
- * [FRONTEND REACT CLIENT COMPONENT V4]
+ * [FRONTEND REACT CLIENT COMPONENT V5]
  * File: src/app/page.tsx
- * Description: Warrior Raid Game UI V4.
- * Features:
- * 1. Miss click penalty -> Boss heals 5-10 HP.
- * 2. Footer date: Created by Nam (24/07/2026).
- * 3. Purple circle: 1s lifespan, 5-10s spawn frequency, no text inside (clean dot design).
- * 4. Interactive In-Game README / Game Guide Modal popup.
+ * Description: Warrior Raid Game UI V5.
+ * Fixes & Improvements:
+ * 1. FIX: Boss HP never resets or heals when users join/access. Boss HP only heals on miss clicks.
+ * 2. INCREASED PURPLE TARGET SPAWN RATE: Spawns every 2.5 - 5 seconds (1s lifespan, 25-40 critical dmg).
  * ============================================================================
  */
 
@@ -76,13 +74,12 @@ export default function WarriorRaidGame() {
   const [isResetting, setIsResetting] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"leaderboard" | "online">("leaderboard");
   
-  // REQUIREMENT 4: READ-ME GUIDE MODAL POPUP
   const [showReadmeModal, setShowReadmeModal] = useState<boolean>(false);
 
   const bossArenaRef = useRef<HTMLDivElement>(null);
 
   // --------------------------------------------------------------------------
-  // [AUDIO SYNTHESIZER] Combat Sounds
+  // [AUDIO SYNTHESIZER]
   // --------------------------------------------------------------------------
   const playHitSound = useCallback((isPurple = false) => {
     if (!soundEnabled || typeof window === "undefined") return;
@@ -180,6 +177,7 @@ export default function WarriorRaidGame() {
       );
       if (res.ok) {
         const data: RoomStateResponse = await res.json();
+        // Update boss HP strictly from server room state
         setBossHp(data.bossHp);
         setBossMaxHp(data.bossMaxHp || 500);
         setAllPlayers(data.players || []);
@@ -216,9 +214,9 @@ export default function WarriorRaidGame() {
   }, [bossHp, hasJoined, playVictorySound]);
 
   // --------------------------------------------------------------------------
-  // [REQUIREMENT 3]: TARGET CIRCLE SPAWNING SYSTEM
-  // 1. Red Circles: 2s lifespan, spawns every 1.1s
-  // 2. Purple Circles: 1s lifespan, spawns every 5 to 10 seconds!
+  // [REQUIREMENT 2]: TARGET CIRCLE SPAWNING SYSTEM
+  // 1. Red Circles: 2s lifespan, spawns every 1s
+  // 2. INCREASED PURPLE TARGET RATE: Spawns every 2.5 to 5 seconds! (1s lifespan)
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!hasJoined || bossHp <= 0) {
@@ -231,27 +229,27 @@ export default function WarriorRaidGame() {
       setTargets((prev) => {
         const now = Date.now();
         const active = prev.filter((t) => {
-          const lifespan = t.isPurple ? 1000 : 2000; // 1s for Purple, 2s for Red
+          const lifespan = t.isPurple ? 1000 : 2000;
           return now - t.spawnTime < lifespan;
         });
 
-        if (active.length >= 4) return active;
+        if (active.length >= 5) return active;
 
         const newRed: TargetCircle = {
           id: `red-${now}-${Math.random()}`,
-          x: Math.floor(Math.random() * 68) + 15,
-          y: Math.floor(Math.random() * 62) + 15,
+          x: Math.floor(Math.random() * 70) + 14,
+          y: Math.floor(Math.random() * 64) + 14,
           spawnTime: now,
           isPurple: false,
         };
 
         return [...active, newRed];
       });
-    }, 1100);
+    }, 1000);
 
-    // 2. REQUIREMENT 3: PURPLE TARGET SPAWNER (Every 5 to 10 seconds, 1s lifespan!)
+    // 2. INCREASED PURPLE TARGET SPAWNER RATE (Every 2.5 to 5 seconds!)
     const scheduleNextPurple = () => {
-      const delayMs = Math.floor(Math.random() * 5000) + 5000; // 5..10 seconds
+      const delayMs = Math.floor(Math.random() * 2500) + 2500; // 2.5..5 seconds!
       return setTimeout(() => {
         setTargets((prev) => {
           const now = Date.now();
@@ -261,11 +259,11 @@ export default function WarriorRaidGame() {
           });
 
           const newPurple: TargetCircle = {
-            id: `purple-${now}`,
-            x: Math.floor(Math.random() * 60) + 20,
-            y: Math.floor(Math.random() * 55) + 20,
+            id: `purple-${now}-${Math.random()}`,
+            x: Math.floor(Math.random() * 64) + 18,
+            y: Math.floor(Math.random() * 58) + 18,
             spawnTime: now,
-            isPurple: true, // Purple Target (1s Lifespan)
+            isPurple: true, // Special Purple Target (1s Lifespan)
           };
 
           return [...active, newPurple];
@@ -333,7 +331,7 @@ export default function WarriorRaidGame() {
   // [TARGET HIT CLICK HANDLER]
   // --------------------------------------------------------------------------
   const handleTargetClick = async (target: TargetCircle, e: React.MouseEvent) => {
-    e.stopPropagation(); // Stop click from propagating to arena background miss handler
+    e.stopPropagation(); // Stop click propagation to miss handler
     if (!playerName || isAttacking || bossHp <= 0) return;
 
     setIsAttacking(true);
@@ -386,9 +384,13 @@ export default function WarriorRaidGame() {
   };
 
   // --------------------------------------------------------------------------
-  // [REQUIREMENT 1]: MISS CLICK HANDLER -> BOSS HEALS 5-10 HP!
+  // [MISS CLICK HANDLER] Boss heals 5-10 HP ONLY when clicking empty arena space
   // --------------------------------------------------------------------------
-  const handleArenaMissClick = async () => {
+  const handleArenaMissClick = async (e: React.MouseEvent) => {
+    // Ensure miss ONLY triggers if clicking directly on the arena container or graphic background
+    if (e.target !== bossArenaRef.current && !(e.target as HTMLElement).classList.contains("boss-arena-bg")) {
+      return;
+    }
     if (!playerName || isAttacking || bossHp <= 0) return;
 
     playMissSound();
@@ -548,7 +550,7 @@ export default function WarriorRaidGame() {
             </button>
           </form>
 
-          {/* REQUIREMENT 2: CREATED BY NAM (24/07/2026) */}
+          {/* CREATED BY NAM (24/07/2026) */}
           <footer style={styles.footerBranding}>
             <span>Created by <b>Nam</b> (24/07/2026)</span> |{" "}
             <a
@@ -585,7 +587,6 @@ export default function WarriorRaidGame() {
         </div>
 
         <div style={styles.headerRight}>
-          {/* REQUIREMENT 4: IN-GAME README / GAME GUIDE MODAL BUTTON */}
           <button
             onClick={() => setShowReadmeModal(true)}
             style={styles.btnGuideModal}
@@ -614,7 +615,7 @@ export default function WarriorRaidGame() {
       {/* MAIN BATTLE GRID */}
       <main style={styles.mainGrid}>
         
-        {/* LEFT PANEL: PERMANENT LEADERBOARD & ONLINE WARRIORS */}
+        {/* LEFT PANEL: LEADERBOARD PERMANENT & ONLINE WARRIORS */}
         <section className="glass-panel" style={styles.sidePanel}>
           <div style={styles.tabHeaderRow}>
             <button
@@ -691,7 +692,7 @@ export default function WarriorRaidGame() {
           )}
         </section>
 
-        {/* CENTER STAGE: BOSS ARENA WITH MISS CLICK HANDLER */}
+        {/* CENTER STAGE: BOSS ARENA */}
         <section className="glass-panel" style={styles.centerStage}>
           <div style={styles.bossHeader}>
             <span style={styles.bossTypeTag}>🔥 TRÙM BÁ VƯƠNG [500 HP] - BANG {roomCode}</span>
@@ -703,13 +704,13 @@ export default function WarriorRaidGame() {
             </p>
           </div>
 
-          {/* BOSS ARENA CONTAINER WITH MISS CLICK LISTENER */}
+          {/* BOSS ARENA CONTAINER */}
           <div
             ref={bossArenaRef}
-            onClick={handleArenaMissClick} // REQUIREMENT 1: MISS ATTACK LISTENER
+            onClick={handleArenaMissClick}
             style={styles.bossArenaContainer}
-            className={isBossHit ? "boss-hit-animation" : "boss-idle-animation"}
-            title="Sàn đấu Boss (Bấm trượt sẽ làm Boss hồi máu!)"
+            className={`boss-arena-bg ${isBossHit ? "boss-hit-animation" : "boss-idle-animation"}`}
+            title="Sàn đấu Boss (Bấm trượt vào sàn sẽ làm Boss hồi máu!)"
           >
             {/* Floating Damage & Heal Numbers */}
             {floatingTexts.map((item) => (
@@ -728,7 +729,7 @@ export default function WarriorRaidGame() {
               </div>
             ))}
 
-            {/* REQUIREMENT 3: TARGET CIRCLES (RED 2s vs PURPLE 1s, NO TEXT INSIDE) */}
+            {/* TARGET CIRCLES (RED 2s vs PURPLE 1s, CLEAN DOT DESIGN) */}
             {bossHp > 0 &&
               targets.map((target) => (
                 <button
@@ -741,13 +742,12 @@ export default function WarriorRaidGame() {
                   }}
                   title={target.isPurple ? "Điểm Tím Chí Mạng (25-40 DMG - Tồn tại 1s)!" : "Điểm Đỏ (5-20 DMG - Tồn tại 2s)"}
                 >
-                  {/* Clean Dot Design for both Red and Purple Circles! */}
                   <div className={target.isPurple ? "target-purple-inner-dot" : "target-inner-dot"} />
                 </button>
               ))}
 
-            {/* Boss Avatar */}
-            <div style={styles.bossGraphicBox}>
+            {/* Boss Graphic */}
+            <div style={styles.bossGraphicBox} className="boss-arena-bg">
               {bossHp <= 0 ? (
                 <div style={{ fontSize: "6.5rem", filter: "grayscale(1) opacity(0.6)" }}>
                   💀
@@ -760,6 +760,7 @@ export default function WarriorRaidGame() {
                   fill="none"
                   xmlns="http://www.w3.org/2000/svg"
                   style={{ filter: "drop-shadow(0 0 28px rgba(176, 38, 255, 0.75))" }}
+                  className="boss-arena-bg"
                 >
                   <path d="M15 15L35 38L22 46L5 25Z" fill="#b026ff" />
                   <path d="M85 15L65 38L78 46L95 25Z" fill="#b026ff" />
@@ -778,7 +779,7 @@ export default function WarriorRaidGame() {
             </div>
           </div>
 
-          {/* BOSS HP BAR (500 HP) */}
+          {/* BOSS HP BAR */}
           <div style={styles.hpSection}>
             <div style={styles.hpLabelRow}>
               <span style={styles.hpTitleText}>❤️ HP HỎA LONG TÀ THẦN:</span>
@@ -799,7 +800,7 @@ export default function WarriorRaidGame() {
           </div>
 
           <div style={styles.battleInstructionBanner}>
-            <span>🔴 Đỏ (2s): <b>5-20 DMG</b> | 🟣 Tím (1s - Mỗi 5-10s): <b>25-40 DMG Chí Mạng!</b> | ⚠️ Đánh trượt: <b>Boss +5..10 HP</b></span>
+            <span>🔴 Đỏ (2s): <b>5-20 DMG</b> | 🟣 Tím (1s - Xuất hiện mỗi 2.5-5s): <b>25-40 DMG Chí Mạng!</b> | ⚠️ Đánh trượt: <b>Boss +5..10 HP</b></span>
           </div>
         </section>
 
@@ -900,7 +901,7 @@ export default function WarriorRaidGame() {
         </div>
       )}
 
-      {/* REQUIREMENT 4: IN-GAME README / GAME GUIDE MODAL */}
+      {/* IN-GAME README MODAL */}
       {showReadmeModal && (
         <div style={styles.victoryOverlay}>
           <div className="glass-panel" style={styles.readmeModalCard}>
@@ -929,7 +930,7 @@ export default function WarriorRaidGame() {
                   🔴 <b>Điểm Đỏ Năng Lượng</b>: Xuất hiện liên tục, tồn tại trong <b>2 giây</b> ➔ Gây từ <b>5 đến 20 Sát Thương</b>.
                 </li>
                 <li>
-                  🟣 <b>Điểm Tím Chí Mạng</b>: Xuất hiện ngẫu nhiên mỗi <b>5 - 10 giây</b>, chỉ tồn tại trong <b>1 giây (1000ms)</b> ➔ Gây từ <b>25 đến 40 Sát Thương Chí Mạng</b>!
+                  🟣 <b>Điểm Tím Chí Mạng</b>: Xuất hiện mỗi <b>2.5 - 5 giây</b>, tồn tại trong <b>1 giây (1000ms)</b> ➔ Gây từ <b>25 đến 40 Sát Thương Chí Mạng</b>!
                 </li>
                 <li>
                   ⚠️ <b>Đánh Trượt Mục Tiêu</b>: Nếu click vào khoảng trống trên sàn đấu quái vật, đòn đánh bị trượt làm <b>Boss hồi 5 đến 10 HP</b>!
@@ -946,7 +947,7 @@ export default function WarriorRaidGame() {
         </div>
       )}
 
-      {/* REQUIREMENT 2: FOOTER CREATED BY NAM (24/07/2026) */}
+      {/* FOOTER CREATED BY NAM (24/07/2026) */}
       <footer style={styles.pageFooter}>
         <span>Created by <b>Nam</b> (24/07/2026)</span>
         <span style={{ opacity: 0.4 }}>|</span>
@@ -1094,7 +1095,6 @@ const styles: { [key: string]: React.CSSProperties } = {
     textDecoration: "underline",
   },
 
-  // Battle Layout
   battleContainer: {
     minHeight: "100vh",
     display: "flex",
