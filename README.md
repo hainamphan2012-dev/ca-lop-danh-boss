@@ -1,58 +1,64 @@
-# ⚔️ Cả Lớp Đánh Boss - Mini Game Next.js (App Router)
+# ⚔️ ĐOÀN QUÂN ĐÁNH BOSS (WARRIOR RAID GAME)
 
-Ứng dụng web game mini tương tác thời gian thực **"Cả lớp đánh boss"** dành cho học sinh, được xây dựng bằng **Next.js 16 (App Router)** và tối ưu hóa để triển khai trên **Vercel**.
+Ứng dụng web game mini tương tác thời gian thực **"Đoàn Quân Đánh Boss"** được xây dựng bằng **Next.js 16 (App Router)** và tối ưu hóa để triển khai trên **Vercel**.
 
----
-
-## 📌 Cấu Trúc Mã Nguồn (Phân Định Frontend & Backend)
-
-### 🔹 BACKEND (API Routes & State Store)
-- **`src/app/api/store.ts`**: Bộ lưu trữ trạng thái game tạm thời trong bộ nhớ server (`bossHp`, `bossMaxHp`, `players`, `logs`).
-- **`src/app/api/join/route.ts`**: API `POST /api/join` – Đăng ký tên người chơi vào danh sách tham gia.
-- **`src/app/api/attack/route.ts`**: API `POST /api/attack` – Xử lý tấn công, random sát thương (5–20 HP), trừ máu boss và ghi nhật ký chiến đấu.
-- **`src/app/api/state/route.ts`**: API `GET /api/state` – Trả về trạng thái hiện tại (boss HP, danh sách người chơi, 8 log gần nhất) phục vụ polling.
-- **`src/app/api/reset/route.ts`**: API `POST /api/reset` – Khôi phục lại máu boss để chơi lại khi chiến thắng.
-
-### 🎨 FRONTEND (Giao Diện & Tương Tác)
-- **`src/app/page.tsx`**: React Client Component (`"use client"`) quản lý màn hình nhập tên, giao diện bàn đấu, polling /api/state mỗi 2 giây, hiệu ứng rung lắc boss, hiệu ứng âm thanh game (Web Audio API), và bảng thông báo chiến thắng.
-- **`src/app/globals.css`**: Hệ thống giao diện dark fantasy arcade, hiệu ứng glassmorphism, glowing neons và các keyframe animation.
-- **`src/app/layout.tsx`**: Cấu hình font chữ game và metadata tiếng Việt.
+👉 **Tác giả (Created by):** Nam  
+🔗 **GitHub Repository:** [https://github.com/hainamphan2012-dev/ca-lop-danh-boss](https://github.com/hainamphan2012-dev/ca-lop-danh-boss)
 
 ---
 
-## 🚀 Chạy Ứng Dụng Ở Local
-
-1. Mở thư mục dự án và cài đặt dependency (nếu chưa):
-   ```bash
-   npm install
-   ```
-
-2. Khởi động môi trường phát triển:
-   ```bash
-   npm run dev
-   ```
-
-3. Mở trình duyệt và truy cập: [http://localhost:3000](http://localhost:3000)
+## 📜 Cốt Truyện & Chủ Đề
+Đoàn quân chiến binh cùng nhau tập hợp vào các bang hội để chinh phục **HỎA LONG TÀ THẦN - IGNIS THE DESTRUCTOR** (Boss 500 HP). Tất cả chiến binh trong phòng sẽ cùng nhau tấn công quái vật real-time!
 
 ---
 
-## 🌐 Hướng Dẫn Đẩy Code Lên GitHub & Triển Khai Lên Vercel
+## 🎮 Cách Chơi Game (Gameplay Guide)
 
-### Bước 1: Khởi tạo & Đẩy Code Lên GitHub
- Mở terminal tại thư mục dự án (`d:\code\ca-lop-danh-boss`) và chạy các lệnh:
+1. **Gia nhập Bang Hội**:
+   - Nhập tên Chiến Binh của bạn.
+   - Chọn **Tạo Bang Hội Mới** (lấy mã ngẫu nhiên) hoặc **Nhập Mã Bang Hội** của bạn bè để tham gia cùng phòng.
+
+2. **Cơ Chế Chiến Đấu (Chỉ Đánh Qua Điểm Năng Lượng)**:
+   - *Không có nút bấm đơn thuần!* Người chơi phải nhanh tay bấm trực tiếp vào các hình tròn năng lượng xuất hiện ngẫu nhiên trên quái vật:
+     - 🔴 **Điểm Đỏ Năng Lượng**: Xuất hiện liên tục, tồn tại trong **2 giây**, gây **5 đến 20 Sát thương**.
+     - 🟣 **Siêu Điểm Tím (Critical Target)**: Xuất hiện ngẫu nhiên mỗi **10 - 15 giây**, to hơn và chỉ tồn tại vỏn vẹn **0.75 giây (750ms)**! Bấm trúng sẽ gây **25 đến 40 Sát Thương Chí Mạng**!
+
+3. **Đòn Đánh Kết Liễu (Last Hit)**:
+   - Chiến binh tung đòn đánh trúng hình tròn khiến máu Boss về `0 HP` sẽ vinh dự trở thành **"Dũng sĩ giáng đòn kết liễu"** và nhận **+1 Lượt chiến thắng**.
+
+4. **Bảng Xếp Hạng & Danh Sách Online**:
+   - 🏆 **Bảng Xếp Hạng (All-time)**: Lưu giữ vĩnh viễn thành tích lượt thắng của tất cả chiến binh (kể cả khi out ra vào lại).
+   - 🟢 **Danh Sách Online**: Chỉ hiển thị các chiến binh đang thực sự online chiến đấu real-time trong phòng.
+
+---
+
+## 📌 Cấu Trúc Mã Nguồn
+
+### 🔹 BACKEND API ROUTES
+- `src/app/api/store.ts`: Quản lý đa bang hội, 500 HP Boss, trạng thái online real-time & bảng xếp hạng vĩnh viễn.
+- `src/app/api/join/route.ts`: API `POST /api/join` gia nhập bang hội.
+- `src/app/api/attack/route.ts`: API `POST /api/attack` xử lý sát thương (Đỏ: 5-20 DMG, Tím: 25-40 DMG) & Last hit.
+- `src/app/api/state/route.ts`: API `GET /api/state` polling real-time dữ liệu phòng.
+- `src/app/api/reset/route.ts`: API `POST /api/reset` hồi sinh Boss 500 HP.
+
+### 🎨 FRONTEND GIAO DIỆN
+- `src/app/page.tsx`: Giao diện chiến đấu đoàn quân, hệ thống điểm tròn 2s & 0.75s, âm thanh game retro, footer "Created by Nam".
+- `src/app/globals.css`: Hiệu ứng chém nổ, animation điểm tím 0.75s, giao diện Dark Arcade.
+
+---
+
+## 🚀 Chạy Local & Deploy Vercel
+
 ```bash
-git init
-git add .
-git commit -m "Hoan thanh web app Ca lop danh boss"
-git branch -M main
-git remote add origin https://github.com/<USERNAME>/ca-lop-danh-boss.git
-git push -u origin main
+# Cài đặt dependency & chạy local server
+npm install
+npm run dev
 ```
-*(Thay `<USERNAME>` bằng tên tài khoản GitHub của bạn)*
 
-### Bước 2: Deploy Lên Vercel
-1. Đăng nhập vào [Vercel](https://vercel.com).
-2. Nhấn nút **"Add New..."** ➔ chọn **"Project"**.
-3. Chọn kho lưu trữ **`ca-lop-danh-boss`** từ danh sách GitHub repositories của bạn và bấm **Import**.
-4. Giữ nguyên các thiết lập mặc định (Framework Preset: **Next.js**).
-5. Nhấn **Deploy**. Sau khoảng 1 phút, dự án của bạn sẽ có URL dạng `https://ca-lop-danh-boss.vercel.app` để cả lớp cùng tham gia!
+Đẩy code lên GitHub:
+```bash
+git add .
+git commit -m "Update V3 Warrior Raid Game"
+git push origin main
+```
+*(Nếu đã import dự án trên Vercel, Vercel sẽ tự động deploy bản V3 ngay lập tức).*

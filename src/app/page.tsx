@@ -2,10 +2,12 @@
 
 /**
  * ============================================================================
- * [FRONTEND REACT CLIENT COMPONENT]
+ * [FRONTEND REACT CLIENT COMPONENT V3]
  * File: src/app/page.tsx
- * Description: Main game client UI V2.
- * Includes: 500 Boss HP, 2s popping target circles, Rooms, Last-hit victory & Leaderboards.
+ * Description: Warrior Raid Game UI V3.
+ * Features: Pure Target-Circle Combat (No buttons), 500 HP Ignis Boss, 
+ * 0.75s Purple Super Targets (every 10-15s), Real-time Online Warriors, 
+ * Permanent Leaderboard, and "Created by Nam" Footer.
  * ============================================================================
  */
 
@@ -24,6 +26,7 @@ interface RoomStateResponse {
   bossHp: number;
   bossMaxHp: number;
   players: string[];
+  onlinePlayers: string[];
   logs: LogEntry[];
   victories: Record<string, number>;
   lastHitPlayer?: string;
@@ -31,9 +34,10 @@ interface RoomStateResponse {
 
 interface TargetCircle {
   id: string;
-  x: number; // percentage 15% - 85%
-  y: number; // percentage 15% - 85%
+  x: number; // percentage 15% - 82%
+  y: number; // percentage 15% - 80%
   spawnTime: number;
+  isPurple: boolean; // true = Special Purple Target (0.75s, 25-40 dmg)
 }
 
 interface FloatingText {
@@ -41,20 +45,22 @@ interface FloatingText {
   text: string;
   x: number;
   y: number;
+  isPurple?: boolean;
 }
 
-export default function BossRaidGame() {
+export default function WarriorRaidGame() {
   // --------------------------------------------------------------------------
   // [FRONTEND STATE]
   // --------------------------------------------------------------------------
   const [playerName, setPlayerName] = useState<string>("");
-  const [roomCode, setRoomCode] = useState<string>("LOPHOC1");
+  const [roomCode, setRoomCode] = useState<string>("BANGHOI1");
   const [hasJoined, setHasJoined] = useState<boolean>(false);
   const [isCreatingRoom, setIsCreatingRoom] = useState<boolean>(false);
 
   const [bossHp, setBossHp] = useState<number>(500);
   const [bossMaxHp, setBossMaxHp] = useState<number>(500);
-  const [players, setPlayers] = useState<string[]>([]);
+  const [allPlayers, setAllPlayers] = useState<string[]>([]);
+  const [onlinePlayers, setOnlinePlayers] = useState<string[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [victories, setVictories] = useState<Record<string, number>>({});
   const [lastHitPlayer, setLastHitPlayer] = useState<string | undefined>(undefined);
@@ -66,14 +72,14 @@ export default function BossRaidGame() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [joinError, setJoinError] = useState<string>("");
   const [isResetting, setIsResetting] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<"players" | "leaderboard">("leaderboard");
+  const [activeTab, setActiveTab] = useState<"leaderboard" | "online">("leaderboard");
 
   const bossArenaRef = useRef<HTMLDivElement>(null);
 
   // --------------------------------------------------------------------------
-  // [AUDIO SYNTHESIZER] Retro Game Sounds
+  // [AUDIO SYNTHESIZER] Retro Combat Sounds
   // --------------------------------------------------------------------------
-  const playHitSound = useCallback(() => {
+  const playHitSound = useCallback((isPurple = false) => {
     if (!soundEnabled || typeof window === "undefined") return;
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -82,19 +88,29 @@ export default function BossRaidGame() {
       
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(240, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(50, ctx.currentTime + 0.15);
       
-      gain.gain.setValueAtTime(0.35, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.15);
+      if (isPurple) {
+        // Critical Purple Hit Sound
+        osc.type = "square";
+        osc.frequency.setValueAtTime(450, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.25);
+        gain.gain.setValueAtTime(0.5, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
+      } else {
+        // Regular Slash Sound
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(220, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(50, ctx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.35, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.15);
+      }
       
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
-      osc.stop(ctx.currentTime + 0.15);
+      osc.stop(ctx.currentTime + (isPurple ? 0.25 : 0.15));
     } catch {
-      // Ignore autoplay restriction
+      // Ignore audio policy restriction
     }
   }, [soundEnabled]);
 
@@ -104,20 +120,20 @@ export default function BossRaidGame() {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
-      const notes = [261.63, 329.63, 392.0, 523.25, 659.25];
+      const notes = [261.63, 329.63, 392.0, 523.25, 659.25, 783.99];
       
       notes.forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = "triangle";
         osc.frequency.value = freq;
-        const startTime = ctx.currentTime + idx * 0.12;
-        gain.gain.setValueAtTime(0.25, startTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.45);
+        const startTime = ctx.currentTime + idx * 0.1;
+        gain.gain.setValueAtTime(0.3, startTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.5);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(startTime);
-        osc.stop(startTime + 0.45);
+        osc.stop(startTime + 0.5);
       });
     } catch {
       // Ignore audio error
@@ -125,19 +141,22 @@ export default function BossRaidGame() {
   }, [soundEnabled]);
 
   // --------------------------------------------------------------------------
-  // [BACKEND POLLING] GET /api/state?roomCode=XYZ
+  // [BACKEND POLLING] GET /api/state?roomCode=XYZ&player=Name
   // --------------------------------------------------------------------------
   const fetchGameState = useCallback(async () => {
     if (!roomCode) return;
     try {
-      const res = await fetch(`/api/state?roomCode=${encodeURIComponent(roomCode.trim().toUpperCase())}`, {
-        cache: "no-store",
-      });
+      const pParam = playerName ? `&player=${encodeURIComponent(playerName)}` : "";
+      const res = await fetch(
+        `/api/state?roomCode=${encodeURIComponent(roomCode.trim().toUpperCase())}${pParam}`,
+        { cache: "no-store" }
+      );
       if (res.ok) {
         const data: RoomStateResponse = await res.json();
         setBossHp(data.bossHp);
         setBossMaxHp(data.bossMaxHp || 500);
-        setPlayers(data.players || []);
+        setAllPlayers(data.players || []);
+        setOnlinePlayers(data.onlinePlayers || []);
         setLogs(data.logs || []);
         setVictories(data.victories || {});
         setLastHitPlayer(data.lastHitPlayer);
@@ -145,9 +164,9 @@ export default function BossRaidGame() {
     } catch (err) {
       console.error("Lỗi polling state:", err);
     }
-  }, [roomCode]);
+  }, [roomCode, playerName]);
 
-  // Restore saved player & room session from localStorage
+  // Restore saved warrior & room session from localStorage
   useEffect(() => {
     const savedName = localStorage.getItem("ca_lop_danh_boss_player_name");
     const savedRoom = localStorage.getItem("ca_lop_danh_boss_room_code");
@@ -165,7 +184,6 @@ export default function BossRaidGame() {
     }
   }, [hasJoined, fetchGameState]);
 
-  // Play victory sound on boss defeat
   useEffect(() => {
     if (bossHp === 0 && hasJoined) {
       playVictorySound();
@@ -173,7 +191,9 @@ export default function BossRaidGame() {
   }, [bossHp, hasJoined, playVictorySound]);
 
   // --------------------------------------------------------------------------
-  // [MECHANIC 2]: TARGET CIRCLES SPAWNING SYSTEM (2-second Lifespan)
+  // [TARGET CIRCLE SPAWNING SYSTEM]
+  // 1. Regular Red Circles (2-second lifespan, spawns every 1.1s)
+  // 2. REQUIREMENT 4: Super Purple Target (0.75-second lifespan, spawns every 10-15s)
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!hasJoined || bossHp <= 0) {
@@ -181,34 +201,68 @@ export default function BossRaidGame() {
       return;
     }
 
-    // Interval to spawn new target circles
-    const spawnInterval = setInterval(() => {
+    // 1. Regular Red Circle Spawner (2s lifespan)
+    const redInterval = setInterval(() => {
       setTargets((prev) => {
         const now = Date.now();
-        // Remove expired circles older than 2000ms (2 seconds)
-        const activeTargets = prev.filter((t) => now - t.spawnTime < 2000);
+        // Filter out expired targets
+        const active = prev.filter((t) => {
+          const lifespan = t.isPurple ? 750 : 2000; // 0.75s for Purple, 2s for Red
+          return now - t.spawnTime < lifespan;
+        });
 
-        // Keep maximum 3 target circles at a time
-        if (activeTargets.length >= 3) return activeTargets;
+        // Max 3 active targets
+        if (active.length >= 3) return active;
 
-        // Generate random position over boss arena
-        const newTarget: TargetCircle = {
-          id: `${now}-${Math.random()}`,
-          x: Math.floor(Math.random() * 70) + 15, // 15% to 85%
-          y: Math.floor(Math.random() * 65) + 15, // 15% to 80%
+        const newRed: TargetCircle = {
+          id: `red-${now}-${Math.random()}`,
+          x: Math.floor(Math.random() * 68) + 15,
+          y: Math.floor(Math.random() * 62) + 15,
           spawnTime: now,
+          isPurple: false,
         };
 
-        return [...activeTargets, newTarget];
+        return [...active, newRed];
       });
     }, 1100);
 
-    return () => clearInterval(spawnInterval);
+    // 2. REQUIREMENT 4: SPECIAL PURPLE TARGET SPAWNER (Every 10-15 seconds, 0.75s lifespan!)
+    const scheduleNextPurple = () => {
+      const delayMs = Math.floor(Math.random() * 5000) + 10000; // 10..15 seconds
+      return setTimeout(() => {
+        setTargets((prev) => {
+          const now = Date.now();
+          const active = prev.filter((t) => {
+            const lifespan = t.isPurple ? 750 : 2000;
+            return now - t.spawnTime < lifespan;
+          });
+
+          const newPurple: TargetCircle = {
+            id: `purple-${now}`,
+            x: Math.floor(Math.random() * 60) + 20,
+            y: Math.floor(Math.random() * 55) + 20,
+            spawnTime: now,
+            isPurple: true, // Super Purple Target!
+          };
+
+          return [...active, newPurple];
+        });
+
+        // Loop next purple target spawn
+        purpleTimerRef.current = scheduleNextPurple();
+      }, delayMs);
+    };
+
+    const purpleTimerRef = { current: scheduleNextPurple() };
+
+    return () => {
+      clearInterval(redInterval);
+      clearTimeout(purpleTimerRef.current);
+    };
   }, [hasJoined, bossHp]);
 
-  // Generate random room code
   const handleGenerateRoomCode = () => {
-    const randomCode = "PHONG" + Math.floor(10 + Math.random() * 90);
+    const randomCode = "BANG" + Math.floor(10 + Math.random() * 90);
     setRoomCode(randomCode);
   };
 
@@ -219,11 +273,11 @@ export default function BossRaidGame() {
     e.preventDefault();
     setJoinError("");
     if (!playerName.trim()) {
-      setJoinError("Vui lòng nhập tên của bạn!");
+      setJoinError("Vui lòng nhập tên chiến binh!");
       return;
     }
     if (!roomCode.trim()) {
-      setJoinError("Vui lòng nhập mã phòng!");
+      setJoinError("Vui lòng nhập mã bang hội!");
       return;
     }
 
@@ -243,58 +297,62 @@ export default function BossRaidGame() {
         localStorage.setItem("ca_lop_danh_boss_player_name", playerName.trim());
         localStorage.setItem("ca_lop_danh_boss_room_code", cleanRoom);
         setBossHp(data.bossHp);
-        setPlayers(data.players || []);
+        setAllPlayers(data.players || []);
+        setOnlinePlayers(data.onlinePlayers || []);
         setLogs(data.logs || []);
         setVictories(data.victories || {});
         setLastHitPlayer(data.lastHitPlayer);
       } else {
-        setJoinError(data.error || "Không thể tham gia phòng!");
+        setJoinError(data.error || "Không thể gia nhập bang hội!");
       }
     } catch {
-      setJoinError("Không thể kết nối đến máy chủ server!");
+      setJoinError("Không thể kết nối máy chủ!");
     }
   };
 
   // --------------------------------------------------------------------------
-  // [ATTACK HANDLER - Click Target Circle or Attack Button]
+  // [REQUIREMENT 1]: ATTACK BY CLICKING TARGET CIRCLES ONLY! (No Button)
   // --------------------------------------------------------------------------
-  const triggerAttack = async (targetId?: string) => {
+  const handleTargetClick = async (target: TargetCircle) => {
     if (!playerName || isAttacking || bossHp <= 0) return;
 
     setIsAttacking(true);
     setIsBossHit(true);
-    playHitSound();
+    playHitSound(target.isPurple);
 
-    // Despawn clicked target circle immediately
-    if (targetId) {
-      setTargets((prev) => prev.filter((t) => t.id !== targetId));
-    }
-
+    // Despawn clicked target immediately
+    setTargets((prev) => prev.filter((t) => t.id !== target.id));
     setTimeout(() => setIsBossHit(false), 350);
 
     try {
       const res = await fetch("/api/attack", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: playerName, roomCode }),
+        body: JSON.stringify({
+          name: playerName,
+          roomCode,
+          isPurpleTarget: target.isPurple,
+        }),
       });
 
       const data = await res.json();
       if (res.ok && data.success) {
         setBossHp(data.bossHp);
-        setPlayers(data.players || []);
+        setAllPlayers(data.players || []);
+        setOnlinePlayers(data.onlinePlayers || []);
         setLogs(data.logs || []);
         setVictories(data.victories || {});
         if (data.lastHitPlayer) setLastHitPlayer(data.lastHitPlayer);
 
-        // Add floating damage text number
+        // Floating Damage Animation
         const randomX = Math.floor(Math.random() * 100) - 50;
         const randomY = Math.floor(Math.random() * 40) - 20;
         const newDmg: FloatingText = {
           id: Date.now() + Math.random(),
-          text: `-${data.damage}`,
+          text: target.isPurple ? `💥 CHÍ MẠNG -${data.damage}` : `-${data.damage}`,
           x: randomX,
           y: randomY,
+          isPurple: target.isPurple,
         };
         setFloatingDamages((prev) => [...prev, newDmg]);
 
@@ -303,15 +361,12 @@ export default function BossRaidGame() {
         }, 1000);
       }
     } catch (err) {
-      console.error("Lỗi tấn công:", err);
+      console.error("Lỗi đòn đánh:", err);
     } finally {
-      setTimeout(() => setIsAttacking(false), 200);
+      setTimeout(() => setIsAttacking(false), 150);
     }
   };
 
-  // --------------------------------------------------------------------------
-  // [RESET ROOM HANDLER]
-  // --------------------------------------------------------------------------
   const handleReset = async () => {
     setIsResetting(true);
     try {
@@ -324,13 +379,13 @@ export default function BossRaidGame() {
         await fetchGameState();
       }
     } catch (err) {
-      console.error("Lỗi reset phòng:", err);
+      console.error("Lỗi hồi sinh boss:", err);
     } finally {
       setIsResetting(false);
     }
   };
 
-  // Sort Leaderboard entries by victory count
+  // Sort Leaderboard entries by total victory count (All time)
   const sortedLeaderboard = Object.entries(victories)
     .sort(([, winsA], [, winsB]) => winsB - winsA);
 
@@ -342,31 +397,30 @@ export default function BossRaidGame() {
   };
 
   // --------------------------------------------------------------------------
-  // [VIEW 1]: JOIN & ROOM CREATION SCREEN
+  // [VIEW 1]: JOIN & ROOM CREATION SCREEN (WARRIOR THEME)
   // --------------------------------------------------------------------------
   if (!hasJoined) {
     return (
       <div style={styles.joinContainer}>
         <div className="glass-panel" style={styles.joinBox}>
           <div style={styles.badgeGroup}>
-            <span style={styles.gameBadge}>GAME MINI CẢ LỚP ĐÁNH BOSS 500 HP</span>
+            <span style={styles.gameBadge}>🔥 ĐOÀN QUÂN RAID TRÙM TÀ THẦN 500 HP</span>
           </div>
 
           <h1 className="text-glow-red" style={styles.gameTitle}>
-            ⚔️ CẢ LỚP ĐÁNH BOSS ⚔️
+            ⚔️ ĐOÀN QUÂN ĐÁNH BOSS ⚔️
           </h1>
 
           <p style={styles.joinSubtitle}>
-            Tạo phòng hoặc nhập mã phòng để cùng các bạn tấn công quái vật!
+            Tạo bang hội hoặc nhập mã bang để triệu tập các chiến binh cùng tiêu diệt Hỏa Long Tà Thần!
           </p>
 
           <form onSubmit={handleJoin} style={styles.formGroup}>
-            {/* Input Name */}
             <div style={styles.inputWrapper}>
-              <span style={styles.inputIcon}>👤</span>
+              <span style={styles.inputIcon}>🛡️</span>
               <input
                 type="text"
-                placeholder="Nhập tên người chơi (VD: An, Bình, Minh...)"
+                placeholder="Nhập tên chiến binh (VD: Arthur, Kael, Nam...)"
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
                 maxLength={25}
@@ -375,7 +429,6 @@ export default function BossRaidGame() {
               />
             </div>
 
-            {/* Room Code Selection */}
             <div style={styles.roomSelectSection}>
               <div style={styles.roomModeRow}>
                 <button
@@ -387,7 +440,7 @@ export default function BossRaidGame() {
                     background: !isCreatingRoom ? "rgba(0, 240, 255, 0.15)" : "rgba(255, 255, 255, 0.05)",
                   }}
                 >
-                  🔑 Nhập Mã Phòng
+                  🔑 Nhập Mã Bang Hội
                 </button>
                 <button
                   type="button"
@@ -401,7 +454,7 @@ export default function BossRaidGame() {
                     background: isCreatingRoom ? "rgba(255, 183, 0, 0.15)" : "rgba(255, 255, 255, 0.05)",
                   }}
                 >
-                  ➕ Tạo Phòng Mới
+                  ➕ Lập Bang Hội Mới
                 </button>
               </div>
 
@@ -409,7 +462,7 @@ export default function BossRaidGame() {
                 <span style={styles.inputIcon}>🏷️</span>
                 <input
                   type="text"
-                  placeholder="Nhập Mã Phòng (VD: LOPHOC1, 10A1)"
+                  placeholder="Mã Bang Hội (VD: BANGHOI1, RAID01)"
                   value={roomCode}
                   onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
                   maxLength={15}
@@ -430,20 +483,33 @@ export default function BossRaidGame() {
             {joinError && <p style={styles.errorMessage}>{joinError}</p>}
 
             <button type="submit" style={styles.btnJoin} className="pulse-glow">
-              ⚔️ VÀO TRẬN ĐẤU (PHÒNG: {roomCode || "LOPHOC1"})
+              ⚔️ XUẤT QUÂN RAID (BANG: {roomCode || "BANGHOI1"})
             </button>
           </form>
 
           <div style={styles.footerTip}>
-            <span>⚡ <i>Tính năng mới: Bấm nhanh các hình tròn xuất hiện trong 2s để gây 5-20 sát thương!</i></span>
+            <span>⚡ <i>Siêu Điểm Tím xuất hiện mỗi 10-15s (chỉ trong 0.75s) cho 25-40 Sát Thương Chí Mạng!</i></span>
           </div>
+
+          {/* FOOTER: Created by Nam */}
+          <footer style={styles.footerBranding}>
+            <span>Created by <b>Nam</b></span> |{" "}
+            <a
+              href="https://github.com/hainamphan2012-dev/ca-lop-danh-boss"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={styles.footerGithubLink}
+            >
+              💻 GitHub Repo
+            </a>
+          </footer>
         </div>
       </div>
     );
   }
 
   // --------------------------------------------------------------------------
-  // [VIEW 2]: BATTLE SCREEN WITH TARGET CIRCLES & LEADERBOARD
+  // [VIEW 2]: MAIN RAID BATTLEFIELD SCREEN
   // --------------------------------------------------------------------------
   return (
     <div style={styles.battleContainer}>
@@ -451,19 +517,19 @@ export default function BossRaidGame() {
       <header style={styles.headerBar} className="glass-panel">
         <div style={styles.headerLeft}>
           <h2 className="text-glow-gold" style={styles.headerLogo}>
-            ⚔️ ĐÁNH BOSS 500 HP
+            ⚔️ ĐOÀN QUÂN RAID BOSS
           </h2>
           <span style={styles.roomBadge}>
-            🔑 Phòng: <b>{roomCode}</b>
+            🔑 Bang: <b>{roomCode}</b>
           </span>
           <span style={styles.playerCountBadge}>
-            🟢 {players.length} Học sinh online
+            🟢 {onlinePlayers.length} Chiến binh Online
           </span>
         </div>
 
         <div style={styles.headerRight}>
           <div style={styles.userInfo}>
-            <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Tên:</span>
+            <span style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Dũng sĩ:</span>
             <strong style={{ color: "var(--secondary-accent)", fontSize: "1.05rem" }}>
               {playerName}
             </strong>
@@ -472,7 +538,7 @@ export default function BossRaidGame() {
             onClick={() => setSoundEnabled(!soundEnabled)}
             style={styles.btnToggleSound}
           >
-            {soundEnabled ? "🔊 Bật âm" : "🔇 Tắt âm"}
+            {soundEnabled ? "🔊 Âm thanh: Bật" : "🔇 Âm thanh: Tắt"}
           </button>
           <button
             onClick={() => {
@@ -481,7 +547,7 @@ export default function BossRaidGame() {
             }}
             style={styles.btnLeave}
           >
-            Đổi phòng
+            Đổi bang
           </button>
         </div>
       </header>
@@ -489,9 +555,8 @@ export default function BossRaidGame() {
       {/* MAIN BATTLE GRID */}
       <main style={styles.mainGrid}>
         
-        {/* LEFT PANEL: TAB PLAYER LIST & LEADERBOARD (BẢNG XẾP HẠNG) */}
+        {/* LEFT PANEL: LEADERBOARD PERMANENT & ONLINE WARRIORS */}
         <section className="glass-panel" style={styles.sidePanel}>
-          {/* Tab buttons */}
           <div style={styles.tabHeaderRow}>
             <button
               onClick={() => setActiveTab("leaderboard")}
@@ -501,25 +566,25 @@ export default function BossRaidGame() {
                 borderBottom: activeTab === "leaderboard" ? "2px solid var(--gold-accent)" : "none",
               }}
             >
-              🏆 BẢNG XẾP HẠNG
+              🏆 BẢNG XẾP HẠNG (ALL-TIME)
             </button>
             <button
-              onClick={() => setActiveTab("players")}
+              onClick={() => setActiveTab("online")}
               style={{
                 ...styles.tabBtn,
-                color: activeTab === "players" ? "var(--secondary-accent)" : "var(--text-muted)",
-                borderBottom: activeTab === "players" ? "2px solid var(--secondary-accent)" : "none",
+                color: activeTab === "online" ? "var(--secondary-accent)" : "var(--text-muted)",
+                borderBottom: activeTab === "online" ? "2px solid var(--secondary-accent)" : "none",
               }}
             >
-              🛡️ THÀNH VIÊN ({players.length})
+              🟢 ONLINE ({onlinePlayers.length})
             </button>
           </div>
 
-          {/* Tab 1: Leaderboard (Lượt thắng) */}
+          {/* TAB 1: PERMANENT LEADERBOARD (Tất cả mọi người từ trước tới nay) */}
           {activeTab === "leaderboard" && (
             <div style={styles.playerScrollArea}>
               {sortedLeaderboard.length === 0 ? (
-                <p style={styles.emptyText}>Chưa có lượt thắng nào. Hãy hạ gục Boss đầu tiên!</p>
+                <p style={styles.emptyText}>Chưa có lượt thắng nào. Hãy hạ gục Tà Thần đầu tiên!</p>
               ) : (
                 sortedLeaderboard.map(([pName, winCount], index) => (
                   <div
@@ -545,39 +610,43 @@ export default function BossRaidGame() {
             </div>
           )}
 
-          {/* Tab 2: Player List */}
-          {activeTab === "players" && (
+          {/* TAB 2: ONLINE WARRIORS ONLY (Chỉ những người đang online) */}
+          {activeTab === "online" && (
             <div style={styles.playerScrollArea}>
-              {players.map((p, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    ...styles.playerBadgeItem,
-                    borderColor: p === playerName ? "var(--secondary-accent)" : "rgba(255, 255, 255, 0.1)",
-                  }}
-                >
-                  <span style={styles.playerAvatar}>⚔️</span>
-                  <span style={styles.playerNameText}>{p}</span>
-                  {p === playerName && <span style={styles.youTag}>(Bạn)</span>}
-                </div>
-              ))}
+              {onlinePlayers.length === 0 ? (
+                <p style={styles.emptyText}>Chưa có chiến binh nào online...</p>
+              ) : (
+                onlinePlayers.map((p, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      ...styles.playerBadgeItem,
+                      borderColor: p === playerName ? "var(--secondary-accent)" : "rgba(255, 255, 255, 0.1)",
+                    }}
+                  >
+                    <span style={styles.playerAvatar}>⚔️</span>
+                    <span style={styles.playerNameText}>{p}</span>
+                    {p === playerName && <span style={styles.youTag}>(Bạn)</span>}
+                  </div>
+                ))
+              )}
             </div>
           )}
         </section>
 
-        {/* CENTER STAGE: BOSS GRAPHIC & 2-SECOND TARGET CIRCLES MECHANIC */}
+        {/* CENTER STAGE: BOSS ARENA WITH TARGET CIRCLES ONLY */}
         <section className="glass-panel" style={styles.centerStage}>
           <div style={styles.bossHeader}>
-            <span style={styles.bossTypeTag}>🔥 TRÙM PHÒNG [{roomCode}] - 500 HP</span>
+            <span style={styles.bossTypeTag}>🔥 TRÙM BÁ VƯƠNG [500 HP] - BANG {roomCode}</span>
             <h1 className="text-glow-red" style={styles.bossTitle}>
-              CHÚA TỄ ĐỀ THI & BÀI TẬP
+              HỎA LONG TÀ THẦN - IGNIS
             </h1>
             <p style={{ fontSize: "0.85rem", color: "var(--gold-accent)", marginTop: "4px" }}>
-              ⚡ Nhanh tay click vào các <b>hình tròn năng lượng (xuất hiện 2 giây)</b> để đánh boss!
+              ⚡ Nhanh tay click vào các <b>hình tròn năng lượng</b> trên thân quái vật để gây sát thương!
             </p>
           </div>
 
-          {/* BOSS ARENA CONTAINER WITH TARGET CIRCLES OVERLAY */}
+          {/* BOSS ARENA CONTAINER */}
           <div
             ref={bossArenaRef}
             style={styles.bossArenaContainer}
@@ -587,34 +656,38 @@ export default function BossRaidGame() {
             {floatingDamages.map((item) => (
               <div
                 key={item.id}
-                className="floating-damage"
+                className={item.isPurple ? "floating-damage-purple" : "floating-damage"}
                 style={{ left: `calc(50% + ${item.x}px)`, top: `calc(40% + ${item.y}px)` }}
               >
                 {item.text}
               </div>
             ))}
 
-            {/* MECHANIC 2: TARGET CIRCLES POPPING OVER BOSS (2s Lifespan) */}
+            {/* REQUIREMENT 1 & 4: TARGET CIRCLES ONLY (RED 2s vs PURPLE 0.75s) */}
             {bossHp > 0 &&
               targets.map((target) => (
                 <button
                   key={target.id}
                   onClick={(e) => {
                     e.stopPropagation();
-                    triggerAttack(target.id);
+                    handleTargetClick(target);
                   }}
-                  className="target-circle-btn"
+                  className={target.isPurple ? "target-purple-btn" : "target-circle-btn"}
                   style={{
                     left: `${target.x}%`,
                     top: `${target.y}%`,
                   }}
-                  title="CLICK ĐÁNH BOSS!"
+                  title={target.isPurple ? "SIÊU ĐIỂM TÍM (25-40 DMG - 0.75s)!" : "CLICK ĐÁNH BOSS!"}
                 >
-                  <div className="target-inner-dot" />
+                  {target.isPurple ? (
+                    <span className="target-purple-inner">⚡25-40</span>
+                  ) : (
+                    <div className="target-inner-dot" />
+                  )}
                 </button>
               ))}
 
-            {/* Boss Graphic Avatar */}
+            {/* Boss Dragon Graphic Avatar */}
             <div style={styles.bossGraphicBox}>
               {bossHp <= 0 ? (
                 <div style={{ fontSize: "6.5rem", filter: "grayscale(1) opacity(0.6)" }}>
@@ -622,23 +695,23 @@ export default function BossRaidGame() {
                 </div>
               ) : (
                 <svg
-                  width="190"
-                  height="190"
+                  width="200"
+                  height="200"
                   viewBox="0 0 100 100"
                   fill="none"
                   xmlns="http://www.w3.org/2000/svg"
-                  style={{ filter: "drop-shadow(0 0 25px rgba(255, 59, 0, 0.7))" }}
+                  style={{ filter: "drop-shadow(0 0 28px rgba(176, 38, 255, 0.75))" }}
                 >
-                  <path d="M20 20L35 38L25 45L10 30Z" fill="#ff2a00" />
-                  <path d="M80 20L65 38L75 45L90 30Z" fill="#ff2a00" />
-                  <circle cx="50" cy="55" r="35" fill="#3a0909" stroke="#ff3b00" strokeWidth="3" />
-                  <ellipse cx="38" cy="48" rx="7" ry="9" fill="#ffea00" />
-                  <ellipse cx="62" cy="48" rx="7" ry="9" fill="#ffea00" />
+                  <path d="M15 15L35 38L22 46L5 25Z" fill="#b026ff" />
+                  <path d="M85 15L65 38L78 46L95 25Z" fill="#b026ff" />
+                  <circle cx="50" cy="55" r="35" fill="#2d083b" stroke="#b026ff" strokeWidth="3" />
+                  <ellipse cx="38" cy="48" rx="7" ry="9" fill="#00f0ff" />
+                  <ellipse cx="62" cy="48" rx="7" ry="9" fill="#00f0ff" />
                   <circle cx="38" cy="48" r="3" fill="#000" />
                   <circle cx="62" cy="48" r="3" fill="#000" />
-                  <path d="M28 36L45 43" stroke="#ff0000" strokeWidth="4" strokeLinecap="round" />
-                  <path d="M72 36L55 43" stroke="#ff0000" strokeWidth="4" strokeLinecap="round" />
-                  <path d="M35 68 Q 50 80 65 68" stroke="#ff2a00" strokeWidth="4" fill="none" />
+                  <path d="M28 36L45 43" stroke="#ff0055" strokeWidth="4" strokeLinecap="round" />
+                  <path d="M72 36L55 43" stroke="#ff0055" strokeWidth="4" strokeLinecap="round" />
+                  <path d="M35 68 Q 50 80 65 68" stroke="#ff0055" strokeWidth="4" fill="none" />
                   <polygon points="40,68 44,76 48,68" fill="#fff" />
                   <polygon points="52,68 56,76 60,68" fill="#fff" />
                 </svg>
@@ -649,7 +722,7 @@ export default function BossRaidGame() {
           {/* BOSS HP BAR (500 HP) */}
           <div style={styles.hpSection}>
             <div style={styles.hpLabelRow}>
-              <span style={styles.hpTitleText}>❤️ HP BOSS:</span>
+              <span style={styles.hpTitleText}>❤️ HP HỎA LONG TÀ THẦN:</span>
               <span style={styles.hpNumberText}>
                 {bossHp} / {bossMaxHp} HP ({hpPercent}%)
               </span>
@@ -666,31 +739,19 @@ export default function BossRaidGame() {
             </div>
           </div>
 
-          {/* MANUAL FALLBACK ATTACK BUTTON */}
-          <div style={styles.actionControls}>
-            <button
-              onClick={() => triggerAttack()}
-              disabled={isAttacking || bossHp <= 0}
-              style={{
-                ...styles.btnAttack,
-                opacity: bossHp <= 0 || isAttacking ? 0.6 : 1,
-                cursor: bossHp <= 0 || isAttacking ? "not-allowed" : "pointer",
-              }}
-            >
-              <span style={{ fontSize: "1.6rem" }}>🎯</span>
-              <span>{isAttacking ? "ĐANG ĐÁNH..." : "BẤM NHANH HOẶC NÚT NÀY (5-20 DMG)"}</span>
-            </button>
+          <div style={styles.battleInstructionBanner}>
+            <span>🔴 Điểm Đỏ (2s): <b>5-20 DMG</b> | 🟣 Điểm Tím (0.75s - Mỗi 10-15s): <b>25-40 DMG Chí Mạng!</b></span>
           </div>
         </section>
 
         {/* RIGHT PANEL: LOG 8 HÀNH ĐỘNG GẦN NHẤT */}
         <section className="glass-panel" style={styles.sidePanel}>
           <h3 style={styles.panelTitle}>
-            📜 Nhật Ký Chiến Đấu (8 Hành Động)
+            📜 Nhật Ký Đòn Đánh (8 Hành Động)
           </h3>
           <div style={styles.logScrollArea}>
             {logs.length === 0 ? (
-              <p style={styles.emptyText}>Bấm vào các điểm tròn năng lượng để tấn công Boss!</p>
+              <p style={styles.emptyText}>Bấm nhanh vào các hình tròn đỏ và tím trên thân boss để tấn công!</p>
             ) : (
               logs.slice(0, 8).map((log, index) => (
                 <div
@@ -698,8 +759,16 @@ export default function BossRaidGame() {
                   className="log-item-animated"
                   style={{
                     ...styles.logCard,
-                    borderLeftColor: log.message.includes("KẾT LIỄU") ? "#ffd700" : "var(--primary-accent)",
-                    background: log.message.includes("KẾT LIỄU") ? "rgba(255, 215, 0, 0.15)" : "rgba(0, 0, 0, 0.3)",
+                    borderLeftColor: log.message.includes("KẾT LIỄU")
+                      ? "#ffd700"
+                      : log.message.includes("CHÍ MẠNG")
+                      ? "#b026ff"
+                      : "var(--primary-accent)",
+                    background: log.message.includes("KẾT LIỄU")
+                      ? "rgba(255, 215, 0, 0.15)"
+                      : log.message.includes("CHÍ MẠNG")
+                      ? "rgba(176, 38, 255, 0.18)"
+                      : "rgba(0, 0, 0, 0.3)",
                   }}
                 >
                   <div style={styles.logHeaderRow}>
@@ -717,38 +786,40 @@ export default function BossRaidGame() {
         </section>
       </main>
 
-      {/* VICTORY MODAL WITH LAST-HIT CHAMPION HIGHLIGHT */}
+      {/* VICTORY OVERLAY WITH LAST-HIT CHAMPION */}
       {bossHp === 0 && (
         <div style={styles.victoryOverlay}>
           <div className="glass-panel" style={styles.victoryCard}>
             <div style={{ fontSize: "5rem", marginBottom: "0.2rem" }}>🏆👑</div>
             <h1 className="text-glow-gold" style={styles.victoryTitle}>
-              CẢ LỚP CHIẾN THẮNG!
+              ĐOÀN QUÂN CHIẾN THẮNG!
             </h1>
-            
-            {/* MECHANIC 4: LAST HIT HIGHLIGHT */}
+            <p style={{ color: "var(--text-main)", fontSize: "1.05rem" }}>
+              Hỏa Long Tà Thần Ignis đã hoàn toàn bị tiêu diệt!
+            </p>
+
             {lastHitPlayer && (
               <div style={styles.lastHitBox}>
                 <span style={{ fontSize: "0.9rem", color: "var(--gold-accent)", fontWeight: "bold" }}>
-                  🎯 ĐÒN KẾT LIỄU BOSS (LAST HIT):
+                  🎯 ĐÒN KẾT LIỄU CHÍ MẠNG (LAST HIT):
                 </span>
-                <h2 style={{ fontSize: "1.8rem", color: "#ffffff", margin: "4px 0" }}>
+                <h2 style={{ fontSize: "1.85rem", color: "#ffffff", margin: "4px 0" }}>
                   👑 {lastHitPlayer}
                 </h2>
                 <span style={{ fontSize: "0.85rem", color: "#10b981" }}>
-                  +1 Lượt chiến thắng vào Bảng Xếp Hạng!
+                  +1 Lượt chiến thắng vĩnh viễn vào Bảng Xếp Hạng!
                 </span>
               </div>
             )}
 
             <div style={styles.victoryStatsBox}>
               <div style={styles.statItem}>
-                <span style={styles.statLabel}>Mã phòng:</span>
+                <span style={styles.statLabel}>Mã bang hội:</span>
                 <span style={styles.statVal}>{roomCode}</span>
               </div>
               <div style={styles.statItem}>
-                <span style={styles.statLabel}>Tổng người chơi tham gia:</span>
-                <span style={styles.statVal}>{players.length} học sinh</span>
+                <span style={styles.statLabel}>Tổng chiến binh online:</span>
+                <span style={styles.statVal}>{onlinePlayers.length} dũng sĩ</span>
               </div>
             </div>
 
@@ -758,11 +829,25 @@ export default function BossRaidGame() {
               style={styles.btnResetGame}
               className="pulse-glow"
             >
-              🔄 {isResetting ? "Đang tạo lại boss 500 HP..." : "HỒI SINH BOSS (500 HP) & CHƠI TIẾP"}
+              🔄 {isResetting ? "Đang hồi sinh boss 500 HP..." : "HỒI SINH TÀ THẦN (500 HP) & CHƠI TIẾP"}
             </button>
           </div>
         </div>
       )}
+
+      {/* REQUIREMENT 5: FOOTER CREATED BY NAM & GITHUB LINK */}
+      <footer style={styles.pageFooter}>
+        <span>Created by <b>Nam</b></span>
+        <span style={{ opacity: 0.4 }}>|</span>
+        <a
+          href="https://github.com/hainamphan2012-dev/ca-lop-danh-boss"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={styles.footerLink}
+        >
+          💻 GitHub Repository
+        </a>
+      </footer>
     </div>
   );
 }
@@ -792,9 +877,9 @@ const styles: { [key: string]: React.CSSProperties } = {
     justifyContent: "center",
   },
   gameBadge: {
-    background: "rgba(255, 59, 0, 0.2)",
-    border: "1px solid rgba(255, 59, 0, 0.6)",
-    color: "#ff8c00",
+    background: "rgba(176, 38, 255, 0.2)",
+    border: "1px solid rgba(176, 38, 255, 0.6)",
+    color: "#c084fc",
     padding: "4px 14px",
     borderRadius: "20px",
     fontSize: "0.8rem",
@@ -864,7 +949,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     padding: "14px 14px 14px 48px",
     fontSize: "1.05rem",
     borderRadius: "12px",
-    border: "2px solid #3b3b64",
+    border: "2px solid #35355a",
     background: "rgba(10, 10, 20, 0.8)",
     color: "#fff",
     outline: "none",
@@ -878,7 +963,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     fontSize: "1.2rem",
     fontWeight: "bold",
     color: "#ffffff",
-    background: "linear-gradient(135deg, #ff3b00 0%, #d92900 100%)",
+    background: "linear-gradient(135deg, #b026ff 0%, #7e22ce 100%)",
     border: "none",
     borderRadius: "12px",
     cursor: "pointer",
@@ -886,6 +971,21 @@ const styles: { [key: string]: React.CSSProperties } = {
   footerTip: {
     fontSize: "0.85rem",
     color: "var(--text-muted)",
+  },
+
+  footerBranding: {
+    marginTop: "12px",
+    fontSize: "0.88rem",
+    color: "var(--text-muted)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "10px",
+  },
+  footerGithubLink: {
+    color: "var(--secondary-accent)",
+    fontWeight: "bold",
+    textDecoration: "underline",
   },
 
   // Battle Layout
@@ -963,7 +1063,7 @@ const styles: { [key: string]: React.CSSProperties } = {
 
   mainGrid: {
     display: "grid",
-    gridTemplateColumns: "300px 1fr 340px",
+    gridTemplateColumns: "310px 1fr 340px",
     gap: "16px",
     flex: 1,
   },
@@ -972,7 +1072,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     display: "flex",
     flexDirection: "column",
     gap: "14px",
-    maxHeight: "calc(100vh - 110px)",
+    maxHeight: "calc(100vh - 150px)",
   },
   tabHeaderRow: {
     display: "grid",
@@ -985,7 +1085,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     background: "transparent",
     border: "none",
     padding: "6px",
-    fontSize: "0.85rem",
+    fontSize: "0.8rem",
     fontWeight: "bold",
     cursor: "pointer",
   },
@@ -1067,7 +1167,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     textAlign: "center",
   },
   bossTypeTag: {
-    color: "var(--primary-accent)",
+    color: "var(--purple-accent)",
     fontSize: "0.85rem",
     fontWeight: "bold",
     letterSpacing: "1px",
@@ -1084,11 +1184,11 @@ const styles: { [key: string]: React.CSSProperties } = {
     alignItems: "center",
     justifyContent: "center",
     width: "100%",
-    maxWidth: "480px",
-    height: "260px",
-    background: "rgba(0, 0, 0, 0.2)",
+    maxWidth: "500px",
+    height: "280px",
+    background: "rgba(0, 0, 0, 0.25)",
     borderRadius: "16px",
-    border: "1px dashed rgba(255, 255, 255, 0.15)",
+    border: "1px dashed rgba(176, 38, 255, 0.25)",
     overflow: "hidden",
   },
   bossGraphicBox: {
@@ -1124,7 +1224,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     height: "22px",
     background: "rgba(0, 0, 0, 0.6)",
     borderRadius: "12px",
-    border: "2px solid #3b3b64",
+    border: "2px solid #35355a",
     overflow: "hidden",
     padding: "2px",
   },
@@ -1134,28 +1234,14 @@ const styles: { [key: string]: React.CSSProperties } = {
     transition: "width 0.3s ease-out, background 0.3s ease",
   },
 
-  actionControls: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: "8px",
-    width: "100%",
-    maxWidth: "440px",
-  },
-  btnAttack: {
-    width: "100%",
-    padding: "16px 20px",
-    fontSize: "1.15rem",
-    fontWeight: "900",
-    color: "#fff",
-    background: "linear-gradient(135deg, #ff3b00 0%, #b30000 100%)",
-    border: "2px solid #ff6633",
-    borderRadius: "14px",
-    boxShadow: "0 6px 20px rgba(255, 59, 0, 0.4)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "10px",
+  battleInstructionBanner: {
+    textAlign: "center",
+    fontSize: "0.88rem",
+    color: "var(--text-muted)",
+    background: "rgba(0, 0, 0, 0.3)",
+    padding: "8px 16px",
+    borderRadius: "20px",
+    border: "1px solid rgba(255, 255, 255, 0.08)",
   },
 
   logScrollArea: {
@@ -1208,7 +1294,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     left: 0,
     width: "100vw",
     height: "100vh",
-    background: "rgba(5, 5, 12, 0.9)",
+    background: "rgba(5, 5, 12, 0.92)",
     backdropFilter: "blur(12px)",
     display: "flex",
     alignItems: "center",
@@ -1273,5 +1359,21 @@ const styles: { [key: string]: React.CSSProperties } = {
     border: "none",
     borderRadius: "12px",
     cursor: "pointer",
+  },
+
+  pageFooter: {
+    textAlign: "center",
+    padding: "12px 0 6px 0",
+    fontSize: "0.9rem",
+    color: "var(--text-muted)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "10px",
+  },
+  footerLink: {
+    color: "var(--secondary-accent)",
+    fontWeight: "bold",
+    textDecoration: "underline",
   },
 };

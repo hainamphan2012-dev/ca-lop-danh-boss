@@ -2,12 +2,12 @@
  * ============================================================================
  * [BACKEND API ROUTE]
  * File: src/app/api/state/route.ts
- * Description: GET endpoint returning room state (bossHp 500, players, logs, victories, lastHitPlayer).
+ * Description: GET endpoint returning room state, online warriors list, and permanent leaderboard.
  * ============================================================================
  */
 
 import { NextResponse } from "next/server";
-import { getOrCreateRoom } from "../store";
+import { getOrCreateRoom, updatePlayerActivity, getOnlineWarriors } from "../store";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -15,8 +15,13 @@ export const revalidate = 0;
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const roomCode = searchParams.get("roomCode") || undefined;
+  const playerName = searchParams.get("player") || undefined;
 
   const room = getOrCreateRoom(roomCode);
+
+  if (playerName) {
+    updatePlayerActivity(room, playerName);
+  }
 
   return NextResponse.json(
     {
@@ -24,6 +29,7 @@ export async function GET(request: Request) {
       bossHp: room.bossHp,
       bossMaxHp: room.bossMaxHp,
       players: room.players,
+      onlinePlayers: getOnlineWarriors(room),
       logs: room.logs.slice(0, 8),
       victories: room.victories,
       lastHitPlayer: room.lastHitPlayer,

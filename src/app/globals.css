@@ -1,17 +1,18 @@
 /**
  * ============================================================================
- * [FRONTEND STYLES] Global Game Stylesheet V2
+ * [FRONTEND STYLES] Global Game Stylesheet V3 - Warrior Raid Theme
  * File: src/app/globals.css
  * ============================================================================
  */
 
 :root {
-  --bg-primary: #0e0e18;
-  --bg-card: rgba(22, 22, 38, 0.85);
-  --bg-card-border: #3b3b64;
+  --bg-primary: #0a0a14;
+  --bg-card: rgba(18, 18, 34, 0.88);
+  --bg-card-border: #35355a;
   --primary-accent: #ff3b00;
-  --primary-glow: rgba(255, 59, 0, 0.5);
+  --primary-glow: rgba(255, 59, 0, 0.55);
   --secondary-accent: #00f0ff;
+  --purple-accent: #b026ff;
   --gold-accent: #ffb700;
   --text-main: #f0f0ff;
   --text-muted: #8e90b8;
@@ -31,15 +32,15 @@ body {
   min-height: 100vh;
   background-color: var(--bg-primary);
   background-image: 
-    radial-gradient(circle at 50% 10%, rgba(138, 43, 226, 0.22) 0%, transparent 60%),
-    radial-gradient(circle at 80% 80%, rgba(255, 59, 0, 0.15) 0%, transparent 50%),
-    linear-gradient(to bottom, #090910, #121224);
+    radial-gradient(circle at 50% 10%, rgba(176, 38, 255, 0.22) 0%, transparent 60%),
+    radial-gradient(circle at 80% 80%, rgba(255, 59, 0, 0.16) 0%, transparent 50%),
+    linear-gradient(to bottom, #07070d, #101020);
   color: var(--text-main);
   font-family: var(--font-main);
   overflow-x: hidden;
 }
 
-/* Background grid effect */
+/* Background subtle grid */
 body::before {
   content: "";
   position: fixed;
@@ -57,39 +58,38 @@ body::before {
 /* Glassmorphism panels */
 .glass-panel {
   background: var(--bg-card);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--bg-card-border);
   border-radius: 16px;
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5),
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.6),
               inset 0 1px 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-/* Text glow utilities */
+/* Glow Utility Text */
 .text-glow {
   text-shadow: 0 0 10px rgba(0, 240, 255, 0.7), 0 0 20px rgba(0, 240, 255, 0.3);
 }
 
 .text-glow-red {
-  text-shadow: 0 0 12px rgba(255, 59, 0, 0.8), 0 0 24px rgba(255, 59, 0, 0.4);
+  text-shadow: 0 0 14px rgba(255, 59, 0, 0.9), 0 0 28px rgba(255, 59, 0, 0.5);
 }
 
 .text-glow-gold {
-  text-shadow: 0 0 12px rgba(255, 183, 0, 0.8), 0 0 24px rgba(255, 183, 0, 0.4);
+  text-shadow: 0 0 14px rgba(255, 183, 0, 0.9), 0 0 28px rgba(255, 183, 0, 0.5);
 }
 
-/* Target Circle popping animation (2-second lifespan) */
+.text-glow-purple {
+  text-shadow: 0 0 16px rgba(176, 38, 255, 0.9), 0 0 32px rgba(176, 38, 255, 0.6);
+}
+
+/* Target Circle 1: Regular Red Target (2-second lifespan) */
 @keyframes targetSpawn {
   0% { transform: scale(0.2); opacity: 0; }
   20% { transform: scale(1.15); opacity: 1; }
   30% { transform: scale(1); opacity: 1; }
   85% { transform: scale(1); opacity: 1; }
   100% { transform: scale(0.3); opacity: 0; }
-}
-
-@keyframes circleTimerRing {
-  from { stroke-dashoffset: 0; }
-  to { stroke-dashoffset: 180; }
 }
 
 .target-circle-btn {
@@ -99,7 +99,7 @@ body::before {
   border-radius: 50%;
   background: radial-gradient(circle, #ff0055 0%, #ff3300 70%, #990026 100%);
   border: 3px solid #ffea00;
-  box-shadow: 0 0 20px #ff0055, inset 0 0 10px #ffffff;
+  box-shadow: 0 0 22px #ff0055, inset 0 0 10px #ffffff;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -107,11 +107,11 @@ body::before {
   user-select: none;
   animation: targetSpawn 2s linear forwards;
   z-index: 10;
-  transition: transform 0.08s ease;
+  transition: transform 0.06s ease;
 }
 
 .target-circle-btn:active {
-  transform: scale(0.85) !important;
+  transform: scale(0.8) !important;
 }
 
 .target-inner-dot {
@@ -122,13 +122,52 @@ body::before {
   box-shadow: 0 0 10px #ffffff;
 }
 
+/* Target Circle 2: SPECIAL PURPLE TARGET (0.75-second Lifespan, Bigger Size) */
+@keyframes targetPurpleSpawn {
+  0% { transform: scale(0.3) rotate(0deg); opacity: 0; }
+  15% { transform: scale(1.25) rotate(15deg); opacity: 1; }
+  30% { transform: scale(1) rotate(0deg); opacity: 1; }
+  80% { transform: scale(1) rotate(-10deg); opacity: 1; }
+  100% { transform: scale(0.2) rotate(45deg); opacity: 0; }
+}
+
+.target-purple-btn {
+  position: absolute;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #f472b6 0%, #c084fc 40%, #7e22ce 100%);
+  border: 4px solid #facc15;
+  box-shadow: 0 0 35px #c084fc, inset 0 0 16px #ffffff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  animation: targetPurpleSpawn 0.75s linear forwards; /* 0.75 seconds! */
+  z-index: 20;
+  transition: transform 0.05s ease;
+}
+
+.target-purple-btn:active {
+  transform: scale(0.8) !important;
+}
+
+.target-purple-inner {
+  font-size: 1rem;
+  font-weight: 900;
+  color: #fff;
+  font-family: var(--font-game);
+  text-shadow: 0 0 6px #000;
+}
+
 /* Boss animations */
 @keyframes bossShake {
   0% { transform: translate(0, 0) rotate(0deg); filter: brightness(1); }
-  20% { transform: translate(-10px, 8px) rotate(-6deg); filter: brightness(2) drop-shadow(0 0 20px red); }
-  40% { transform: translate(10px, -8px) rotate(6deg); filter: brightness(2.2) drop-shadow(0 0 30px orange); }
-  60% { transform: translate(-8px, -4px) rotate(-3deg); filter: brightness(1.5); }
-  80% { transform: translate(6px, 4px) rotate(3deg); filter: brightness(1.2); }
+  20% { transform: translate(-12px, 10px) rotate(-7deg); filter: brightness(2.2) drop-shadow(0 0 25px red); }
+  40% { transform: translate(12px, -10px) rotate(7deg); filter: brightness(2.5) drop-shadow(0 0 35px purple); }
+  60% { transform: translate(-8px, -6px) rotate(-4deg); filter: brightness(1.6); }
+  80% { transform: translate(6px, 4px) rotate(4deg); filter: brightness(1.3); }
   100% { transform: translate(0, 0) rotate(0deg); filter: brightness(1); }
 }
 
@@ -138,7 +177,7 @@ body::before {
 
 @keyframes bossFloat {
   0%, 100% { transform: translateY(0px) scale(1); }
-  50% { transform: translateY(-12px) scale(1.03); }
+  50% { transform: translateY(-14px) scale(1.03); }
 }
 
 .boss-idle-animation {
@@ -149,19 +188,31 @@ body::before {
 @keyframes floatDamage {
   0% { opacity: 1; transform: translateY(0) scale(0.8); }
   30% { opacity: 1; transform: translateY(-35px) scale(1.4); }
-  100% { opacity: 0; transform: translateY(-80px) scale(1); }
+  100% { opacity: 0; transform: translateY(-85px) scale(1); }
 }
 
 .floating-damage {
   position: absolute;
   font-family: var(--font-game);
-  font-size: 2.5rem;
+  font-size: 2.6rem;
   font-weight: bold;
   color: #ff3366;
   text-shadow: 0 0 10px #ff0000, 2px 2px 0px #000;
   pointer-events: none;
   animation: floatDamage 1s forwards ease-out;
   z-index: 100;
+}
+
+.floating-damage-purple {
+  position: absolute;
+  font-family: var(--font-game);
+  font-size: 3.2rem;
+  font-weight: 900;
+  color: #facc15;
+  text-shadow: 0 0 16px #c084fc, 0 0 24px #7e22ce, 2px 2px 0px #000;
+  pointer-events: none;
+  animation: floatDamage 1.1s forwards ease-out;
+  z-index: 110;
 }
 
 @keyframes pulseGlow {
@@ -187,13 +238,13 @@ body::before {
   width: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(0, 0, 0, 0.25);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(138, 43, 226, 0.4);
+  background: rgba(176, 38, 255, 0.4);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(138, 43, 226, 0.8);
+  background: rgba(176, 38, 255, 0.8);
 }

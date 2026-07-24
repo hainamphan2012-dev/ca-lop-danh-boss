@@ -1,8 +1,8 @@
 /**
  * ============================================================================
- * [BACKEND] Shared Multi-Room Game State Store
+ * [BACKEND] Shared Multi-Room Game State Store V3
  * File: src/app/api/store.ts
- * Description: In-memory store supporting rooms, 500 HP boss, last hit tracking & leaderboards.
+ * Description: Stores warrior rooms, 500 HP Boss, online tracking, last hit & leaderboards.
  * ============================================================================
  */
 
@@ -19,16 +19,16 @@ export interface RoomState {
   bossHp: number;
   bossMaxHp: number;
   players: string[];
+  playerLastActive: Record<string, number>; // { [playerName]: timestamp }
   logs: LogEntry[];
-  victories: Record<string, number>; // { [playerName]: winCount }
+  victories: Record<string, number>; // { [playerName]: winCount } (All time)
   lastHitPlayer?: string;
   createdAt: number;
 }
 
 export const INITIAL_BOSS_HP = 500;
-export const DEFAULT_ROOM_CODE = "LOPHOC1";
+export const DEFAULT_ROOM_CODE = "BANGHOI1";
 
-// Global dictionary map for multi-room persistence across Next.js API re-evaluations
 const globalForGame = globalThis as unknown as {
   roomsState: Record<string, RoomState> | undefined;
 };
@@ -51,6 +51,7 @@ export function getOrCreateRoom(roomCode?: string): RoomState {
       bossHp: INITIAL_BOSS_HP,
       bossMaxHp: INITIAL_BOSS_HP,
       players: [],
+      playerLastActive: {},
       logs: [],
       victories: {},
       lastHitPlayer: undefined,
@@ -62,7 +63,36 @@ export function getOrCreateRoom(roomCode?: string): RoomState {
 }
 
 /**
- * Resets a room's boss HP while retaining player victory stats
+ * Updates player activity heartbeat to track online status
+ */
+export function updatePlayerActivity(room: RoomState, playerName: string) {
+  if (!room.players.includes(playerName)) {
+    room.players.push(playerName);
+  }
+  if (!room.playerLastActive) {
+    room.playerLastActive = {};
+  }
+  room.playerLastActive[playerName] = Date.now();
+
+  if (room.victories[playerName] === undefined) {
+    room.victories[playerName] = 0;
+  }
+}
+
+/**
+ * Gets list of online warriors (active within last 12 seconds)
+ */
+export function getOnlineWarriors(room: RoomState): string[] {
+  const now = Date.now();
+  const cutoff = 12000; // 12s cutoff
+  if (!room.playerLastActive) return room.players;
+  return room.players.filter(
+    (p) => room.playerLastActive[p] && now - room.playerLastActive[p] < cutoff
+  );
+}
+
+/**
+ * Resets a room's boss HP while retaining permanent leaderboard stats
  */
 export function resetRoomBoss(roomCode?: string): RoomState {
   const room = getOrCreateRoom(roomCode);

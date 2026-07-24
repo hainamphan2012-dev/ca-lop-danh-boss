@@ -2,22 +2,23 @@
  * ============================================================================
  * [BACKEND API ROUTE]
  * File: src/app/api/attack/route.ts
- * Description: POST endpoint for attacking boss, handling 500 HP, last hits, & victory counter.
+ * Description: POST endpoint processing target hits (regular 5-20 dmg vs purple super target 25-40 dmg).
  * ============================================================================
  */
 
 import { NextResponse } from "next/server";
-import { getOrCreateRoom, LogEntry } from "../store";
+import { getOrCreateRoom, updatePlayerActivity, getOnlineWarriors, LogEntry } from "../store";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const rawName = body?.name;
     const rawRoomCode = body?.roomCode;
+    const isPurpleTarget = Boolean(body?.isPurpleTarget);
 
     if (!rawName || typeof rawName !== "string" || !rawName.trim()) {
       return NextResponse.json(
-        { error: "Vui lòng nhập tên người chơi trước khi tấn công!" },
+        { error: "Vui lòng nhập tên chiến binh trước khi tấn công!" },
         { status: 400 }
       );
     }
@@ -25,48 +26,45 @@ export async function POST(request: Request) {
     const playerName = rawName.trim();
     const room = getOrCreateRoom(rawRoomCode);
 
-    // Tự động thêm vào danh sách phòng nếu chưa có
-    if (!room.players.includes(playerName)) {
-      room.players.push(playerName);
-    }
-    if (room.victories[playerName] === undefined) {
-      room.victories[playerName] = 0;
-    }
+    updatePlayerActivity(room, playerName);
 
-    // Nếu boss đã bị hạ gục
     if (room.bossHp <= 0) {
       return NextResponse.json({
         success: false,
-        message: "Boss đã bị hạ gục rồi!",
+        message: "Hỏa Long Tà Thần đã bị hạ gục rồi!",
         bossHp: 0,
         bossMaxHp: room.bossMaxHp,
         players: room.players,
+        onlinePlayers: getOnlineWarriors(room),
         logs: room.logs.slice(0, 8),
         victories: room.victories,
         lastHitPlayer: room.lastHitPlayer,
       });
     }
 
-    // Random sát thương từ 5 đến 20
-    const damage = Math.floor(Math.random() * 16) + 5; // 5..20
+    // Damage calculation: Purple target = 25-40 dmg, Regular target = 5-20 dmg
+    let damage: number;
+    if (isPurpleTarget) {
+      damage = Math.floor(Math.random() * 16) + 25; // 25..40
+    } else {
+      damage = Math.floor(Math.random() * 16) + 5; // 5..20
+    }
 
-    // Trừ máu boss (min 0)
     const nextHp = Math.max(0, room.bossHp - damage);
     const isFinalStrike = room.bossHp > 0 && nextHp === 0;
 
     room.bossHp = nextHp;
 
-    // Xử lý Đòn Kết Liễu (Last Hit)
+    // Last Hit Finisher processing
     if (isFinalStrike) {
       room.lastHitPlayer = playerName;
       room.victories[playerName] = (room.victories[playerName] || 0) + 1;
 
-      // Ghi log vinh danh đặc biệt
       const victoryLog: LogEntry = {
         id: `win-${Date.now()}`,
         player: playerName,
         damage,
-        message: `👑 ${playerName} GIÁNG ĐÒN KẾT LIỄU BOSS! (+1 Chiến thắng)`,
+        message: `👑 ${playerName} GIÁNG ĐÒN KẾT LIỄU TÀ THẦN! (+1 Chiến thắng)`,
         timestamp: new Date().toLocaleTimeString("vi-VN", {
           hour: "2-digit",
           minute: "2-digit",
@@ -76,12 +74,14 @@ export async function POST(request: Request) {
       room.logs.unshift(victoryLog);
     }
 
-    // Ghi log hành động thường
+    // Action log entry
     const attackLog: LogEntry = {
       id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       player: playerName,
       damage,
-      message: `${playerName} đánh ${damage} máu!`,
+      message: isPurpleTarget
+        ? `⚡ ${playerName} BẤM TRÚNG ĐIỂM TÍM GÂY CHÍ MẠNG ${damage} MÁU!`
+        : `${playerName} chém trúng ${damage} máu!`,
       timestamp: new Date().toLocaleTimeString("vi-VN", {
         hour: "2-digit",
         minute: "2-digit",
@@ -98,9 +98,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       damage,
+      isPurpleTarget,
       bossHp: room.bossHp,
       bossMaxHp: room.bossMaxHp,
       players: room.players,
+      onlinePlayers: getOnlineWarriors(room),
       logs: room.logs.slice(0, 8),
       victories: room.victories,
       lastHitPlayer: room.lastHitPlayer,
@@ -108,7 +110,7 @@ export async function POST(request: Request) {
     });
   } catch (err) {
     return NextResponse.json(
-      { error: "Lỗi xử lý lượt tấn công!" },
+      { error: "Lỗi xử lý đòn tấn công!" },
       { status: 500 }
     );
   }
